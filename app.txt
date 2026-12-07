@@ -1,0 +1,139 @@
+'use strict';
+const $ = x => document.querySelector(x);
+const e = x => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const day = () => new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+const key = 'managemed-v1';
+const initial = {
+ patients:[{id:'p1',name:'Theodore（示例）',room:'A-101'},{id:'p2',name:'Jasper（示例）',room:'A-102'}],
+ tasks:[{id:'t1',patient:'p1',med:'示例药品 A',dose:'1 片',date:day(),time:'08:00',status:'待配药'},{id:'t2',patient:'p2',med:'示例药品 B',dose:'2 粒',date:day(),time:'18:00',status:'待配药'}],
+ stocks:[{id:'s1',name:'示例药品 A',qty:42,min:15,unit:'片'},{id:'s2',name:'示例药品 B',qty:8,min:15,unit:'粒'}],
+ contacts:[{id:'c1',name:'示例值班护士',role:'护理人员',details:'分机 201'}], audit:[]
+};
+let data;
+try {data=JSON.parse(localStorage.getItem(key)) || initial;} catch {data=initial;}
+const uid=()=>crypto.randomUUID?.() || Date.now()+'-'+Math.random().toString(36).slice(2);
+const person=id=>data.patients.find(p=>p.id===id)?.name || '未知住户';
+const room=id=>data.patients.find(p=>p.id===id)?.room || '—';
+const taskLabel=t=>[person(t.patient),t.med,t.date,t.time].join(' / ');
+const finalStatus=t=>['已发药','漏服','拒服'].includes(t.status);
+const overdue=t=>!finalStatus(t) && new Date(t.date+'T'+t.time)<new Date();
+const status=t=>t.status+(overdue(t)?' · 已逾期':'');
+function save(collection,item,action,label){
+ const next=structuredClone(data);
+ const i=next[collection].findIndex(x=>x.id===item.id);
+ if(i<0) next[collection].push(item); else next[collection][i]=item;
+ next.audit.unshift({date:new Date().toLocaleString('zh-CN'),action,label,operator:item.operator||'本机操作员'});
+ try{localStorage.setItem(key,JSON.stringify(next));}
+ catch{throw Error('无法保存。请检查浏览器存储权限或缩小照片后重试。');}
+ data=next;
+}
+const button=(label,action,id='',ghost=false)=>`<button class="btn ${ghost?'ghost':''}" data-action="${action}" data-id="${e(id)}">${label}</button>`;
+const head=(title,sub)=>`<div class="page-head"><h1>${title}</h1><p>${sub}</p></div>`;
+const table=(headers,rows)=>`<div class="table-wrap"><table><thead><tr>${headers.map(h=>'<th scope="col">'+h+'</th>').join('')}</tr></thead><tbody>${rows.length?rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join(''):`<tr><td colspan="${headers.length}" class="empty">没有符合条件的记录</td></tr>`}</tbody></table></div>`;
+const stats=items=>'<div class="stats">'+items.map(([label,n])=>`<div class="stat"><div class="s-label">${label}</div><div class="s-val">${n}</div></div>`).join('')+'</div>';
+const options=(values,selected)=>values.map(([v,l])=>`<option value="${e(v)}" ${v===selected?'selected':''}>${e(l)}</option>`).join('');
+const field=(label,name,value='',type='text',attrs='required maxlength="120"')=>`<label>${label}<input name="${name}" type="${type}" value="${e(value)}" ${attrs}></label>`;
+const pick=(label,name,values,value)=>`<label>${label}<select name="${name}" required>${options(values,value)}</select></label>`;
+const statuses=['待配药','待发药','已发药','漏服','拒服'];
+const filter={patient:'',date:'',status:'',shift:'',search:'',range:'today'};
+const patientOptions=()=>data.patients.map(p=>[p.id,p.name]);
+const filterSelect=(name,values,label)=>`<label>${label}<select data-filter="${name}">${options(values,filter[name])}</select></label>`;
+const taskRows=tasks=>tasks.slice().sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).map(t=>[
+ e(t.date+' '+t.time),e(person(t.patient)),e(t.med+' · '+t.dose),`<span class="tag ${overdue(t)?'amber':finalStatus(t)?'green':'blue'}">${status(t)}</span>`,
+ e(t.operator||'—')+(t.note?'<br>'+e(t.note):''),['disp','dist'].filter(k=>t[k]).map(k=>button(k==='disp'?'配药照片':'发药照片',k,t.id,true)).join(' ')||'—',
+ finalStatus(t)?'—':button('登记','record',t.id)+(t.status==='待配药'?button('编辑','plan',t.id,true):'')
+]);
+const taskTable=ts=>table(['计划时间','住户','药品与剂量','状态','操作人 / 备注','照片凭证','操作'],taskRows(ts));
+const shift=t=>t.time<'11:00'?'早班':t.time<'16:00'?'午班':'晚班';
+const views={
+ home(){const today=data.tasks.filter(t=>t.date===day());
+ return head('护理工作台',day()+' · 今日用药安排')+'<p class="notice">试用环境 · 请使用虚拟数据。记录与照片保存在当前浏览器。</p>'+
+ stats([['今日计划',today.length],['待处理',today.filter(t=>!finalStatus(t)).length],['逾期未处理',data.tasks.filter(overdue).length],['低库存',data.stocks.filter(s=>s.qty<=s.min).length]])+
+ '<div class="grid-quick">'+[['plans','用药排班','录入药品、剂量和时间'],['patients','住户档案','查看房间和分班计划'],['tracking','用药追踪','登记配药与发药凭证'],['stocks','药品库存','盘点与补货']].map(([v,n,d])=>`<button class="quick" data-action="go" data-id="${v}"><h3>${n}</h3><p>${d}</p></button>`).join('')+'</div><div class="page-head"><h2>待交接与库存提醒</h2></div>'+
+ table(['提醒','对象','处理入口'],[
+ ...data.tasks.filter(t=>overdue(t)||['漏服','拒服'].includes(t.status)).map(t=>[status(t),e(taskLabel(t)),finalStatus(t)?button('查看追踪','go','tracking',true):button('登记','record',t.id,true)]),
+ ...data.stocks.filter(s=>s.qty<=s.min).map(s=>['低库存',e(s.name+' · '+s.qty+s.unit),button('盘点 / 补货','stock',s.id,true)])
+ ])+'<div class="page-head"><h2>今日用药任务</h2></div>'+taskTable(today);},
+ patients(){return head('住户档案','按房间和班次查看今日用药计划。')+`<div class="toolbar"><form id="patientSearch"><label>姓名或房间 <input name="q" value="${e(filter.search)}"></label> <button class="btn ghost">搜索</button></form>${filterSelect('shift',[['','全部班次'],...['早班','午班','晚班'].map(x=>[x,x])],'班次')}${button('新增住户','patient')}</div>`+
+ table(['住户','房间',...(['早班','午班','晚班'].filter(s=>!filter.shift||s===filter.shift)),'操作'],data.patients.filter(p=>(p.name+' '+p.room).toLowerCase().includes(filter.search.toLowerCase())).map(p=>[e(p.name),e(p.room),...['早班','午班','晚班'].filter(s=>!filter.shift||s===filter.shift).map(s=>data.tasks.filter(t=>t.patient===p.id&&t.date===day()&&shift(t)===s).map(t=>e(t.time+' '+t.med+' · '+t.dose)).join('<br>')||'—'),button('编辑','patient',p.id,true)]));},
+ plans(){const dates=new Date(); dates.setDate(dates.getDate()+6);const end=new Date(dates-dates.getTimezoneOffset()*60000).toISOString().slice(0,10);
+ return head('用药排班','根据已确认的医嘱录入用药时间和剂量。')+'<div class="toolbar">'+button('新增用药计划','plan')+filterSelect('range',[['today','今日'],['week','未来七天'],['all','全部计划']],'查看范围')+'</div>'+taskTable(data.tasks.filter(t=>filter.range==='all'||t.date===day()||(filter.range==='week'&&t.date>=day()&&t.date<=end)));},
+ tracking(){return head('用药追踪','核对并登记配药、发药及异常记录。照片由操作员人工核对。')+`<div class="toolbar">${filterSelect('patient',[['','全部住户'],...patientOptions()],'住户')}<label>计划日期<input type="date" data-filter="date" value="${e(filter.date)}"></label>${filterSelect('status',[['','全部状态'],...statuses.map(s=>[s,s]),['逾期','逾期']],'状态')}${button('导出 CSV','exportTasks','',true)}</div>`+taskTable(filtered());},
+ stocks(){return head('药品库存','按实物盘点维护库存，低于或等于阈值时显示提醒。')+'<div class="toolbar">'+button('新增药品','stock')+'</div>'+table(['药品','库存','补货阈值','状态','操作'],data.stocks.map(s=>[e(s.name),e(s.qty+' '+s.unit),e(s.min+' '+s.unit),s.qty<=s.min?'<span class="tag amber">低库存</span>':'<span class="tag green">库存正常</span>',button('盘点 / 补货','stock',s.id,true)]));},
+ contacts(){return head('护理人员与家属','维护机构的值班及家属联系方式。')+'<div class="toolbar">'+button('新增联系人','contact')+'</div>'+table(['姓名','身份 / 关联住户','联系方式','操作'],data.contacts.map(c=>[e(c.name),e(c.role),e(c.details),button('编辑','contact',c.id,true)]));},
+ reports(){return head('审计报告','查看本机工作台的变更记录。')+stats([['用药计划',data.tasks.length],['已发药',data.tasks.filter(t=>t.status==='已发药').length],['漏服 / 拒服',data.tasks.filter(t=>['漏服','拒服'].includes(t.status)).length],['变更记录',data.audit.length]])+'<div class="toolbar">'+button('导出审计 CSV','exportAudit')+'</div>'+table(['登记时间','事件','对象','操作人'],data.audit.map(x=>[e(x.date),e(x.action),e(x.label),e(x.operator)]));}
+};
+function filtered(){return data.tasks.filter(t=>(!filter.date||t.date===filter.date)&&(!filter.patient||t.patient===filter.patient)&&(!filter.status||(filter.status==='逾期'?overdue(t):t.status===filter.status)));}
+function render(){const view=location.hash.slice(1);const page=Object.hasOwn(views,view)?view:'home';
+ $('#content').innerHTML=views[page]();
+ document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===page); b.setAttribute('aria-current',b.dataset.view===page?'page':'false');});
+}
+const modal=$('#modal');
+function edit(title,fields,submit){
+ modal.innerHTML=`<form><h2>${title}</h2>${fields}<div role="alert" class="form-error"></div><footer><button type="button" class="btn ghost" data-action="close">取消</button><button class="btn">保存</button></footer></form>`;
+ modal.showModal();
+ const form=modal.querySelector('form');
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const fields=new FormData(form), submitButton=form.querySelector('button:last-child');
+  submitButton.disabled=true;
+  try{
+   for(const [k,v] of fields) if(typeof v==='string')fields.set(k,v.trim());
+   for(const input of form.querySelectorAll('input[required]')) if(!fields.get(input.name))throw Error('请填写所有必填项。');
+   await submit(Object.fromEntries(fields));
+   modal.close();render();
+  }catch(err){form.querySelector('.form-error').textContent=err.message;}
+  finally{submitButton.disabled=false;}
+ };
+}
+const converters={
+ patient(id){const p=data.patients.find(x=>x.id===id)||{};edit(id?'编辑住户':'新增住户',field('姓名','name',p.name)+field('房间','room',p.room),f=>save('patients',{...f,id:id||uid()},'保存住户',f.name));},
+ plan(id){if(!data.patients.length){converters.patient('');return;}
+ const t=data.tasks.find(x=>x.id===id)||{};
+ edit(id?'编辑用药计划':'新增用药计划',pick('住户','patient',patientOptions(),t.patient)+field('药品及规格','med',t.med)+field('医嘱剂量','dose',t.dose)+field('计划日期','date',t.date||day(),'date','required')+field('计划时间','time',t.time||'08:00','time','required'),f=>{const item={...t,...f,id:id||uid(),status:'待配药'};save('tasks',item,'保存用药计划',taskLabel(item));});},
+ stock(id){const s=data.stocks.find(x=>x.id===id)||{};
+ edit(id?'盘点 / 补货':'新增药品',field('药品及规格','name',s.name)+field('单位','unit',s.unit)+field('盘点后数量','qty',s.qty??0,'number','required min="0" max="9999999" step="1"')+field('补货阈值','min',s.min??0,'number','required min="0" max="9999999" step="1"'),f=>save('stocks',{...f,qty:Number(f.qty),min:Number(f.min),id:id||uid()},id?'调整库存':'新增库存',f.name+' · '+f.qty+' '+f.unit));},
+ contact(id){const c=data.contacts.find(x=>x.id===id)||{};
+ edit(id?'编辑联系人':'新增联系人',field('姓名','name',c.name)+field('身份 / 关联住户','role',c.role)+field('联系方式','details',c.details),f=>save('contacts',{...f,id:id||uid()},'保存联系人',f.name));},
+ record(id){const t=data.tasks.find(x=>x.id===id);if(!t||finalStatus(t))return;
+ const dispensing=t.status==='待配药', normal=dispensing?'待发药':'已发药';
+ edit('登记用药',`<p>${e(taskLabel(t))} · ${e(t.dose)} · 房间 ${e(room(t.patient))}</p><label><span><input type="checkbox" name="identity"> 已人工核对住户与本次医嘱</span></label>`+pick('本次结果','status',[[normal,dispensing?'配药已人工核对':'发药完成'],['漏服','漏服'],['拒服','拒服']],normal)+field('操作人','operator',t.operator)+field('备注（异常必填）','note','','text','maxlength="240"')+field(dispensing?'配药照片':'发药照片','photo','','file','accept="image/jpeg,image/png,image/webp"'),async f=>{
+  if(f.status===normal&&!f.identity)throw Error('请先人工核对住户与本次医嘱。');
+  if(f.status===normal&&!f.photo.size)throw Error('完成操作前请提交照片。');
+  if(f.status!==normal&&!f.note)throw Error('请填写异常原因。');
+  const next={...t,status:f.status,operator:f.operator,note:f.note};
+  if(f.photo.size)next[dispensing?'disp':'dist']=await photo(f.photo);
+  save('tasks',next,f.status===normal?(dispensing?'完成配药':'完成发药'):f.status,taskLabel(next));
+ });}
+};
+async function photo(file){
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('请选择 JPG、PNG 或 WebP 图片。');
+ if(file.size>12*1024*1024)throw Error('请选择小于 12 MB 的图片。');
+ const img=await createImageBitmap(file), canvas=document.createElement('canvas'),scale=Math.min(1,1000/Math.max(img.width,img.height));
+ canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+ canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close();
+ return canvas.toDataURL('image/jpeg',.73);
+}
+function csv(name,header,rows){
+ const cell=x=>{const v=String(x??'');return '"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(v)?"'":'')+v.replaceAll('"','""')+'"';};
+ const url=URL.createObjectURL(new Blob(['\ufeff',[header,...rows].map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download=name+'-'+day()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+document.addEventListener('click',event=>{
+ const b=event.target.closest('button');if(!b)return;
+ const {action,id,view}=b.dataset;
+ if(view||action==='go'){location.hash=view||id;return;}
+ if(action==='close'){modal.close();return;}
+ if(Object.hasOwn(converters,action)){converters[action](id);return;}
+ if(action==='disp'||action==='dist'){
+  const t=data.tasks.find(x=>x.id===id);
+  modal.innerHTML=`<h2>${action==='disp'?'配药凭证':'发药凭证'}</h2><p>${e(taskLabel(t))}</p><img alt="上传的用药凭证" src="${e(t[action])}"><p>${button('关闭','close')}</p>`;modal.showModal();
+ }
+ if(action==='exportTasks')csv('用药追踪',['日期','时间','住户','药品','剂量','状态','操作人','备注','配药凭证','发药凭证'],filtered().map(t=>[t.date,t.time,person(t.patient),t.med,t.dose,status(t),t.operator,t.note,t.disp?'已上传':'',t.dist?'已上传':'']));
+ if(action==='exportAudit')csv('审计记录',['时间','事件','对象','操作人'],data.audit.map(x=>[x.date,x.action,x.label,x.operator]));
+});
+document.addEventListener('change',event=>{const name=event.target.dataset.filter;if(name){filter[name]=event.target.value;render();}});
+document.addEventListener('submit',event=>{if(event.target.id==='patientSearch'){event.preventDefault();filter.search=new FormData(event.target).get('q').trim();render();}});
+window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});
+window.addEventListener('storage',event=>{if(event.key===key&&event.newValue){data=JSON.parse(event.newValue);render();}});
+render();
