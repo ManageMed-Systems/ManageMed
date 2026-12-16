@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ManageMed — 护理工作台</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --border: #e5e8ed;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --blue: #1d6ce0;
+      --blue-hover: #1558bd;
+      --blue-soft: #eef4ff;
+      --red: #dc2626;
+      --red-soft: #fee2e2;
+      --amber: #b45309;
+      --amber-soft: #fef3c7;
+      --green: #15803d;
+      --green-soft: #dcfce7;
+      --teal: #0f766e;
+      --teal-soft: #ccfbf1;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Left ManageBac-style Icon Sidebar */
+    .sidebar {
+      width: 56px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 0;
+      gap: 8px;
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 40;
+    }
+    .side-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .side-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: #4b5563;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .side-btn svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .side-btn:hover { background: #f3f4f6; color: #111827; }
+    .side-btn.active { background: var(--blue-soft); color: var(--blue); }
+
+    /* ManageBac-style hover flyout label */
+    .side-tooltip {
+      position: absolute;
+      left: 50px;
+      top: 50%;
+      transform: translateY(-50%) translateX(-4px);
+      background: #1f2937;
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 6px;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.14s ease, transform 0.14s ease;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.14);
+      z-index: 50;
+    }
+    .side-tooltip::before {
+      content: "";
+      position: absolute;
+      left: -4px;
+      top: 50%;
+      transform: translateY(-50%) rotate(45deg);
+      width: 8px;
+      height: 8px;
+      background: #1f2937;
+    }
+    .side-item:hover .side-tooltip {
+      opacity: 1;
+      transform: translateY(-50%) translateX(0);
+    }
+
+    /* Main Shell */
+    .shell {
+      margin-left: 56px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    /* Top Header */
+    .topbar {
+      height: 56px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .org-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      color: #111827;
+    }
+    .org-logo {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #0f3d5e;
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .search-box {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 13px;
+      width: 230px;
+      background: #fff;
+      color: var(--text);
+    }
+    .plus-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      border: none;
+      background: var(--blue);
+      color: #fff;
+      font-size: 18px;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+    .plus-btn:hover { background: var(--blue-hover); }
+    .bell-wrap {
+      position: relative;
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      color: #4b5563;
+    }
+    .bell-wrap svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+    .bell-count {
+      position: absolute;
+      top: 0;
+      right: -2px;
+      background: var(--red);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 999px;
+    }
+    .avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: #334155;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+
+    /* Main Content */
+    .main {
+      max-width: 1220px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 22px 24px 48px;
+    }
+    .greeting-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      margin-bottom: 18px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .date-sub { font-size: 13px; color: var(--muted); margin-bottom: 2px; }
+    .greeting-row h1 { font-size: 24px; font-weight: 700; color: #111827; }
+
+    .btn-outline {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-outline:hover { background: #f9fafb; }
+    .btn-blue {
+      background: var(--blue);
+      border: 1px solid var(--blue);
+      color: #fff;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-blue:hover { background: var(--blue-hover); }
+
+    /* 4 Quick Action Cards */
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .quick-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 15px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+      color: #1f2937;
+    }
+    .quick-card:hover { border-color: #cbd5e1; background: #fcfcfd; }
+    .q-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+    }
+    .q-icon svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .q-plus {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1.5px solid #6b7280;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      color: #4b5563;
+    }
+
+    /* 3-Column Middle Row */
+    .mid-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 18px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .card-title { font-size: 16px; font-weight: 700; color: #111827; }
+    .mini-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-top: 1px solid #f1f5f9;
+      font-size: 13px;
+      gap: 8px;
+    }
+    .mini-row:first-of-type { border-top: none; }
+    .contact-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      border-top: 1px solid #f1f5f9;
+    }
+    .contact-item:first-of-type { border-top: none; }
+    .c-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: #475569;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    /* Bottom Tasks Panel */
+    .tasks-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 20px;
+    }
+    .tasks-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .seg-group {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .seg-btn {
+      background: #fff;
+      border: none;
+      border-right: 1px solid var(--border);
+      padding: 6px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #4b5563;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .seg-btn:last-child { border-right: none; }
+    .seg-btn.active { background: var(--blue-soft); color: var(--blue); }
+    .seg-badge {
+      background: var(--red);
+      color: #fff;
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    .day-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      margin: 12px 0 8px;
+    }
+
+    .task-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      background: #fff;
+    }
+    .task-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      min-width: 260px;
+      flex: 1;
+    }
+    .task-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .task-icon svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .task-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #111827;
+      margin-bottom: 5px;
+    }
+    .task-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .pill {
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .p-blue { background: var(--blue-soft); color: var(--blue); }
+    .p-teal { background: var(--teal-soft); color: var(--teal); }
+    .p-amber { background: var(--amber-soft); color: var(--amber); }
+    .p-red { background: var(--red-soft); color: var(--red); }
+    .p-green { background: var(--green-soft); color: var(--green); }
+    .p-gray { background: #f3f4f6; color: #4b5563; }
+
+    .task-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .flag-btn {
+      background: #fff;
+      border: 1px solid #d1d5db;
+      color: #374151;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .flag-btn:hover { background: #f9fafb; border-color: #9ca3af; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 24, 39, 0.45);
+      display: none;
+      place-items: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: grid; }
+    .modal {
+      background: #fff;
+      border-radius: 10px;
+      width: 100%;
+      max-width: 460px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .modal-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-head h3 { font-size: 15.5px; font-weight: 700; }
+    .modal-body { padding: 16px 18px; font-size: 13.5px; }
+    .modal-foot {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      background: #f9fafb;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .flag-option {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 13px;
+      margin-bottom: 9px;
+      cursor: pointer;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .flag-option:hover { background: #f9fafb; }
+    .flag-option.selected { border-color: var(--blue); background: var(--blue-soft); }
+    .flag-option strong { display: block; font-size: 13.5px; color: #111827; }
+    .flag-option span { font-size: 12px; color: var(--muted); }
+    .input {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 13px;
+      margin-top: 6px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #1f2937;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      display: none;
+      z-index: 60;
+    }
+    .toast.show { display: block; }
+
+    @media (max-width: 960px) {
+      .quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .mid-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Left Icon Rail with SVG Icons & Hover Flyout Labels -->
+  <aside class="sidebar">
+    <div class="side-item">
+      <button class="side-btn active" onclick="document.getElementById('tasksPanel').scrollIntoView({behavior:'smooth'})">
+        <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+      <span class="side-tooltip">护理工作台</span>
+    </div>
+    <div class="side-item">
+      <button class="side-btn" onclick="setFilter('upcoming')">
+        <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>
+      </button>
+      <span class="side-tooltip">用药任务清单</span>
+    </div>
+    <div class="side-item">
+      <button class="side-btn" onclick="showToast('已打开住户档案视图')">
+        <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      </button>
+      <span class="side-tooltip">住户档案</span>
+    </div>
+    <div class="side-item">
+      <button class="side-btn" onclick="openFlagModal(null, 'low_stock')">
+        <svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/></svg>
+      </button>
+      <span class="side-tooltip">低库存上报</span>
+    </div>
+    <div class="side-item">
+      <button class="side-btn" onclick="openFlagModal(null, 'review')">
+        <svg viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+      </button>
+      <span class="side-tooltip">异常标记与上报</span>
+    </div>
+  </aside>
+
+  <div class="shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="org-title">
+        <div class="org-logo">康</div>
+        <span>阳光颐养中心 · ManageMed 护理工作台</span>
+      </div>
+      <div class="top-actions">
+        <input class="search-box" id="searchInput" type="text" placeholder="搜索住户、房间号或药品..." oninput="renderTasks()" />
+        <button class="plus-btn" title="快速发起异常标记" onclick="openFlagModal(null, 'review')">+</button>
+        <div class="bell-wrap" title="通知中心" onclick="showToast('您有 2 条未读异常提醒')">
+          <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span class="bell-count">2</span>
+        </div>
+        <div class="avatar" title="林护工 · 早班">林</div>
+      </div>
+    </header>
+
+    <main class="main">
+      <div class="greeting-row">
+        <div>
+          <div class="date-sub">2026年12月13日 星期日 · 3楼东区 / 西区</div>
+          <h1>欢迎，林护工！</h1>
+        </div>
+        <button class="btn-outline" onclick="showToast('已同步最新排药计划')">同步最新医嘱</button>
+      </div>
+
+      <!-- 4 Quick Action Cards -->
+      <section class="quick-grid">
+        <div class="quick-card" onclick="setFilter('upcoming')">
+          <div class="q-icon" style="background:#eef4ff;color:#1d6ce0;">
+            <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+          </div>
+          <span>待发药清单</span>
+          <span class="q-plus">+</span>
+        </div>
+        <div class="quick-card" onclick="openFlagModal(null, 'review')">
+          <div class="q-icon" style="background:#fef3c7;color:#b45309;">
+            <svg viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+          </div>
+          <span>医嘱变更报核</span>
+          <span class="q-plus">+</span>
+        </div>
+        <div class="quick-card" onclick="openFlagModal(null, 'low_stock')">
+          <div class="q-icon" style="background:#ccfbf1;color:#0f766e;">
+            <svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/></svg>
+          </div>
+          <span>药品低库存上报</span>
+          <span class="q-plus">+</span>
+        </div>
+        <div class="quick-card" onclick="openFlagModal(null, 'refuse')">
+          <div class="q-icon" style="background:#fee2e2;color:#dc2626;">
+            <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          </div>
+          <span>住户拒服转备用</span>
+          <span class="q-plus">+</span>
+        </div>
+      </section>
+
+      <!-- 3-Column Middle Widgets -->
+      <section class="mid-grid">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">今日时段概览</span>
+            <button class="btn-outline" style="padding:3px 9px;font-size:12px;" onclick="setFilter('upcoming')">查看</button>
+          </div>
+          <div class="mini-row">
+            <span>早班（08:00）</span>
+            <span class="pill p-green">已完成 2 / 3</span>
+          </div>
+          <div class="mini-row">
+            <span>午班（12:00）</span>
+            <span class="pill p-blue">待发药 2 项</span>
+          </div>
+          <div class="mini-row">
+            <span>晚班（18:00）</span>
+            <span class="pill p-gray">待发药 1 项</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">提醒与设备异常</span>
+          </div>
+          <div class="mini-row">
+            <span>302室 · 格口 A-#04</span>
+            <span class="pill p-red">已逾期 15 分钟</span>
+          </div>
+          <div class="mini-row">
+            <span>赖诺普利 10mg（B-#04）</span>
+            <span class="pill p-amber">余量仅 8 粒</span>
+          </div>
+          <div class="mini-row">
+            <span>B柜 02号</span>
+            <span class="pill p-red">门锁损坏 / 无法弹开</span>
+          </div>
+          <div class="mini-row">
+            <span>主控 Hub-01</span>
+            <span class="pill p-green">运行正常</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">当班联系人</span>
+          </div>
+          <div class="contact-item">
+            <div class="c-avatar" style="background:#1e3a5f;">陈</div>
+            <div>
+              <div style="font-size:13.5px;font-weight:700;">陈护士长 <span style="font-weight:400;color:var(--muted);">· 主管审核</span></div>
+              <div style="font-size:12px;color:var(--blue);">接收医嘱变更复核与库存补货</div>
+            </div>
+          </div>
+          <div class="contact-item">
+            <div class="c-avatar" style="background:#0f766e;">王</div>
+            <div>
+              <div style="font-size:13.5px;font-weight:700;">王护工 <span style="font-weight:400;color:var(--muted);">· 备用替班</span></div>
+              <div style="font-size:12px;color:var(--blue);">住户拒服时自动接收二次提醒</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tasks Panel -->
+      <section class="tasks-panel" id="tasksPanel">
+        <div class="tasks-head">
+          <h2 style="font-size:18px;font-weight:700;">今日用药任务</h2>
+          <div class="seg-group" id="segGroup">
+            <button class="seg-btn active" data-tab="upcoming" onclick="setFilter('upcoming', this)">待处理</button>
+            <button class="seg-btn" data-tab="past" onclick="setFilter('past', this)">已处理</button>
+            <button class="seg-btn" data-tab="overdue" onclick="setFilter('overdue', this)">
+              已逾期 <span class="seg-badge" id="overdueBadge">1</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="taskList"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Flag Modal -->
+  <div class="modal-backdrop" id="flagModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>标记异常 / 上报处理</h3>
+        <button class="btn-outline" style="padding:3px 9px;" onclick="closeModal()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <p id="flagTargetText" style="margin-bottom:12px;font-weight:600;color:#111827;"></p>
+
+        <div class="flag-option selected" data-type="review" onclick="selectFlagType('review', this)">
+          <div>
+            <strong>标记待复核（医嘱可能已变更）</strong>
+            <span>系统药单与实际医嘱不一致时使用，立即推送给护士长/管理员核实。</span>
+          </div>
+        </div>
+
+        <div class="flag-option" data-type="low_stock" onclick="selectFlagType('low_stock', this)">
+          <div>
+            <strong>标记低库存（发药前后均可上报）</strong>
+            <span>发现药格余量不足时通知管理员安排补货，不影响当前发药记录。</span>
+          </div>
+        </div>
+
+        <div class="flag-option" data-type="refuse" onclick="selectFlagType('refuse', this)">
+          <div>
+            <strong>住户拒服（通知备用护工接手）</strong>
+            <span>记录拒服情况，系统将自动向备用护工（王护工）发送跟进通知。</span>
+          </div>
+        </div>
+
+        <div id="lowStockFields" style="display:none;margin-top:10px;">
+          <label style="display:block;font-size:12.5px;font-weight:600;">所在药柜 / 格口</label>
+          <input class="input" id="lowStockCabinet" placeholder="例如：B柜 #04" />
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-top:8px;">药品名称</label>
+          <input class="input" id="lowStockDrug" placeholder="例如：赖诺普利 10mg" />
+        </div>
+
+        <div id="refuseFields" style="display:none;margin-top:10px;">
+          <label style="display:block;font-size:12.5px;font-weight:600;">房间号</label>
+          <input class="input" id="refuseRoom" placeholder="例如：308室" />
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-top:8px;">住户姓名</label>
+          <input class="input" id="refuseResident" placeholder="例如：陈伯伯" />
+        </div>
+
+        <label style="display:block;font-size:12.5px;font-weight:600;margin-top:8px;">补充说明（选填）</label>
+        <input class="input" id="flagNote" placeholder="例如：家属反馈昨晚已停药 / 格口内仅剩3粒" />
+      </div>
+      <div class="modal-foot">
+        <button class="btn-outline" onclick="closeModal()">取消</button>
+        <button class="btn-blue" onclick="submitFlag()">提交标记</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const tasks = [
+      {
+        id: 1, dayGroup: '早班 · 08:00', time: '08:00',
+        resident: '302室 · 张伯伯 (Theodore)', drug: '二甲双胍缓释片 · 1片 (500mg)',
+        slot: 'A柜 #04', safety: '随餐服用', allergy: false,
+        status: 'overdue', flagText: ''
+      },
+      {
+        id: 2, dayGroup: '午班 · 12:00', time: '12:00',
+        resident: '310室 · 李奶奶 (Martha)', drug: '钙尔奇 D3 · 1片',
+        slot: 'B柜 #09', safety: '需研碎温水送服', allergy: false,
+        status: 'upcoming', flagText: ''
+      },
+      {
+        id: 3, dayGroup: '午班 · 12:00', time: '12:00',
+        resident: '301室 · 周爷爷 (Arthur)', drug: '阿托伐他汀 · 1片 (20mg)',
+        slot: 'A柜 #02', safety: '青霉素过敏', allergy: true,
+        status: 'upcoming', flagText: ''
+      },
+      {
+        id: 4, dayGroup: '晚班 · 18:00', time: '18:00',
+        resident: '308室 · 陈伯伯 (Jasper)', drug: '赖诺普利 · 1片 (10mg)',
+        slot: 'B柜 #04', safety: '服药前测血压', allergy: false,
+        status: 'upcoming', flagText: ''
+      },
+      {
+        id: 5, dayGroup: '早班 · 08:00', time: '08:00',
+        resident: '305室 · 王奶奶 (Eleanor)', drug: '氨氯地平 · 1片 (5mg)',
+        slot: 'A柜 #07', safety: 'AI核对已通过 (1/1)', allergy: false,
+        status: 'past', flagText: '已确认服药'
+      }
+    ];
+
+    let currentTab = 'upcoming';
+    let activeTaskId = null;
+    let selectedFlagType = 'review';
+
+    function setFilter(tab, btn) {
+      currentTab = tab;
+      document.querySelectorAll('#segGroup .seg-btn').forEach(b => b.classList.remove('active'));
+      if (btn) {
+        btn.classList.add('active');
+      } else {
+        const target = document.querySelector(`#segGroup .seg-btn[data-tab="${tab}"]`);
+        if (target) target.classList.add('active');
+      }
+      renderTasks();
+    }
+
+    function renderTasks() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const container = document.getElementById('taskList');
+
+      const filtered = tasks.filter(t => {
+        if (currentTab === 'upcoming' && t.status !== 'upcoming' && t.status !== 'overdue') return false;
+        if (currentTab === 'past' && t.status !== 'past') return false;
+        if (currentTab === 'overdue' && t.status !== 'overdue') return false;
+        if (q && !(t.resident + ' ' + t.drug + ' ' + t.slot).toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      document.getElementById('overdueBadge').textContent = tasks.filter(t => t.status === 'overdue').length;
+
+      if (!filtered.length) {
+        container.innerHTML = `<div style="text-align:center;padding:32px;color:var(--muted);font-size:13.5px;">当前分类下暂无用药任务</div>`;
+        return;
+      }
+
+      const groups = {};
+      filtered.forEach(t => {
+        if (!groups[t.dayGroup]) groups[t.dayGroup] = [];
+        groups[t.dayGroup].push(t);
+      });
+
+      container.innerHTML = Object.entries(groups).map(([group, items]) => `
+        <div class="day-label">${group}</div>
+        ${items.map(t => `
+          <div class="task-item">
+            <div class="task-left">
+              <div class="task-icon">
+                <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+              </div>
+              <div>
+                <div class="task-title">${t.resident} — ${t.drug}</div>
+                <div class="task-meta">
+                  <span>计划 ${t.time}</span>
+                  <span class="pill p-blue">${t.slot}</span>
+                  <span class="pill ${t.allergy ? 'p-red' : 'p-gray'}">${t.safety}</span>
+                  ${t.status === 'overdue' ? '<span class="pill p-red">已逾期</span>' : ''}
+                  ${t.flagText ? `<span class="pill p-amber">${t.flagText}</span>` : ''}
+                </div>
+              </div>
+            </div>
+            <div class="task-actions">
+              <button class="flag-btn" onclick="openFlagModal(${t.id}, 'review')">标记异常</button>
+              ${t.status !== 'past'
+                ? `<button class="btn-blue" onclick="markDispensed(${t.id})">确认已发药</button>`
+                : `<span class="pill p-green">已完成</span>`}
+            </div>
+          </div>
+        `).join('')}
+      `).join('');
+    }
+
+    function markDispensed(id) {
+      const t = tasks.find(x => x.id === id);
+      if (t) {
+        t.status = 'past';
+        t.flagText = '已完成发药（林护工）';
+      }
+      renderTasks();
+      showToast(`已登记完成：${t.resident}`);
+    }
+
+    function openFlagModal(id, defaultType) {
+      activeTaskId = id;
+      const t = id ? tasks.find(x => x.id === id) : null;
+      document.getElementById('flagTargetText').textContent = t
+        ? `${t.resident} · ${t.drug}（${t.slot}）`
+        : '快速上报（将直接提交给陈护士长）';
+
+      document.getElementById('lowStockCabinet').value = t ? t.slot : '';
+      document.getElementById('lowStockDrug').value = t ? t.drug : '';
+      const parts = t ? t.resident.split(' · ') : [];
+      document.getElementById('refuseRoom').value = parts[0] || '';
+      document.getElementById('refuseResident').value = parts[1] || '';
+
+      const opt = document.querySelector(`.flag-option[data-type="${defaultType}"]`);
+      if (opt) selectFlagType(defaultType, opt);
+      document.getElementById('flagNote').value = '';
+      document.getElementById('flagModal').classList.add('open');
+    }
+
+    function selectFlagType(type, el) {
+      selectedFlagType = type;
+      document.querySelectorAll('.flag-option').forEach(o => o.classList.remove('selected'));
+      el.classList.add('selected');
+      document.getElementById('lowStockFields').style.display = type === 'low_stock' ? 'block' : 'none';
+      document.getElementById('refuseFields').style.display = type === 'refuse' ? 'block' : 'none';
+    }
+
+    function submitFlag() {
+      const t = activeTaskId ? tasks.find(x => x.id === activeTaskId) : null;
+
+      if (selectedFlagType === 'review') {
+        if (t) t.flagText = '已提交护士长复核';
+        showToast('已标记「待复核」，通知已发送给陈护士长');
+      } else if (selectedFlagType === 'low_stock') {
+        const cab = document.getElementById('lowStockCabinet').value.trim() || '未指定格口';
+        const drug = document.getElementById('lowStockDrug').value.trim() || '未指定药品';
+        if (t) t.flagText = t.flagText ? `${t.flagText} · 已报低库存` : '已上报低库存';
+        showToast(`已标记「低库存」：${cab} · ${drug}`);
+      } else if (selectedFlagType === 'refuse') {
+        const room = document.getElementById('refuseRoom').value.trim() || '未指定房间';
+        const res = document.getElementById('refuseResident').value.trim() || '住户';
+        if (t) {
+          t.status = 'past';
+          t.flagText = '住户拒服 · 已转备用护工(王护工)';
+        }
+        showToast(`已记录「住户拒服」(${room} ${res})，已通知备用护工王护工`);
+      }
+
+      closeModal();
+      renderTasks();
+    }
+
+    function closeModal() {
+      document.getElementById('flagModal').classList.remove('open');
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    renderTasks();
+  </script>
+</body>
+</html>
