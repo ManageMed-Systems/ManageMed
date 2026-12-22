@@ -2,12 +2,27 @@ import { supabaseUrl, supabasePublishableKey } from './config.js';
 
 const view = document.querySelector('#view');
 const status = document.querySelector('#status');
+const connection = document.querySelector('#connection');
 const signout = document.querySelector('#signout');
 const pageUrl = new URL(location.pathname, location.origin).href;
 const roles = { nurse:'Nurse', manager:'Manager', hospital_admin:'Hospital Admin' };
 let client;
 let generation = 0;
 let recovery = false;
+
+function showConnection() {
+  connection.hidden = navigator.onLine;
+}
+
+function showLoadError(retry) {
+  view.replaceChildren(node('h2','Workspace unavailable'),
+    node('p',navigator.onLine ? 'ManageMed could not load your workspace. Try again.' : 'Reconnect to the internet, then reload your workspace.'),
+    action('Try again',retry,true));
+}
+
+window.addEventListener('offline',showConnection);
+window.addEventListener('online',showConnection);
+showConnection();
 
 function node(tag, text) {
   const element = document.createElement(tag);
@@ -28,6 +43,10 @@ function action(label, callback, secondary = false) {
 }
 async function busy(button, callback) {
   if (button.disabled) return;
+  if (!navigator.onLine) {
+    report('You are offline. Reconnect before submitting or refreshing.');
+    return;
+  }
   button.disabled = true;
   report();
   try { await callback(); }
@@ -80,7 +99,8 @@ function authScreen() {
       report('Check your work email to complete verification.');
     }),
     form('Reset your password',[credentials[0]],'Send reset link',async ({email})=>{
-      await client.auth.resetPasswordForEmail(email,{redirectTo:pageUrl});
+      const {error} = await client.auth.resetPasswordForEmail(email,{redirectTo:pageUrl});
+      if (error && error.status !== 400 && error.status !== 404) throw Error('Reset request failed. Try again later.');
       report('If the account is eligible, you’ll receive a reset link.');
     })
   );
@@ -219,6 +239,14 @@ async function operations(membership, attempt, members = []) {
     queue.append(card);
   }
   view.append(queue);
+  if (role === 'hospital_admin') {
+    const audit = unwrap(await client.from('cloud_audit').select('action,target,actor,created_at')
+      .eq('hospital_id',hid).order('created_at',{ascending:false}).limit(50));
+    if (attempt !== generation) return;
+    view.append(section('Audit log',audit.length ? dataTable(['Action','Target','Actor','Time'],audit.map(event=>[
+      event.action,event.target,event.actor,new Date(event.created_at).toLocaleString()
+    ])) : node('p','No hospital audit events yet.')));
+  }
 }
 
 function dataTable(headers, rows) {
@@ -243,12 +271,20 @@ function dataTable(headers, rows) {
 async function load() {
   const attempt = ++generation;
   view.replaceChildren(node('p','Loading workspace…'));
+  if (!navigator.onLine) { showLoadError(load); return; }
+  try { await loadWorkspaces(attempt); }
+  catch {
+    if (attempt === generation) showLoadError(load);
+  }
+}
+
+async function loadWorkspaces(attempt) {
   const {data,error}=await client.auth.getUser();
   if (attempt!==generation) return;
   const user=data?.user;
+  if (error && error.name !== 'AuthSessionMissingError') throw Error(error.message);
   signout.hidden=!user;
   if (!user) { authScreen(); return; }
-  if (error) throw Error(error.message);
   if (recovery) { recoveryScreen(); return; }
   const responses=await Promise.all([
     client.from('memberships').select('hospital_id,user_id,role,hospitals(name,code)').eq('user_id',user.id).eq('active',true),
@@ -285,6 +321,11 @@ async function load() {
 if (!supabaseUrl || !supabasePublishableKey) {
   view.replaceChildren(node('h2','Connect the staging project'),node('p','Set the project URL and publishable key in config.js to enable cloud sign-in.'));
 } else {
+  await start();
+}
+
+async function start() {
+  if (!navigator.onLine) { showLoadError(start); return; }
   try {
     const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');
     client=createClient(supabaseUrl,supabasePublishableKey);
@@ -302,5 +343,5 @@ if (!supabaseUrl || !supabasePublishableKey) {
     });
     signout.onclick=()=>busy(signout,async ()=>{unwrap(await client.auth.signOut());await load();});
     await load();
-  } catch(error) { report(error.message); }
+  } catch { showLoadError(start); }
 }

@@ -16,10 +16,12 @@ button{background:#147773;color:white;border:0;border-radius:8px;padding:9px 14p
 button.secondary{background:#e6f1f1;color:#145a58}#status{color:#8b3f18;min-height:1.5em;overflow-wrap:anywhere}.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 [hidden]{display:none!important}@media(max-width:700px){.shell{display:block}aside h1{margin:22px 0 12px}}
 .table-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px;border-bottom:1px solid #d4e0e5}th{background:#eaf2f4}.alert-row{padding:10px 0;border-top:1px solid #d4e0e5}.alert-row p{margin:.3em 0;color:#506779}
+.connection{padding:10px 14px;border:1px solid #dbbb87;background:#fff5e5;color:#6c4215;border-radius:8px}
 </style>
 <div class="shell">
 <aside><div class="brand"><span class="mark">+</span>ManageMed</div><h1>Medication access, connected.</h1><p>Hospital onboarding and staff workspaces</p><p>Staging · synthetic data only</p></aside>
 <main><div class="bar"><a href="../index.html">ManageMed home</a><button class="secondary" id="signout" hidden>Sign out</button></div>
+<p id="connection" class="connection" role="status" hidden>You are offline. Cloud changes require an internet connection.</p>
 <p id="status" role="status"></p><div id="view"></div>
 <noscript>JavaScript is required to use ManageMed Cloud.</noscript></main>
 </div>
