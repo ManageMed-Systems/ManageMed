@@ -239,6 +239,8 @@ async function operations(membership, attempt, members = []) {
     queue.append(card);
   }
   view.append(queue);
+  await careWorkspace(membership, attempt, departmentOptions);
+  if (attempt!==generation) return;
   await cabinetWorkspace(membership, attempt, departmentOptions);
   if (attempt!==generation) return;
   if (role === 'hospital_admin') {
@@ -341,6 +343,103 @@ async function cabinetCommands(membership, attempt, devices) {
     unwrap(await client.rpc('request_cabinet_command_v1',{hid,operation_id:operation.id,...fields}));
     await workspace(membership);
     report('Command queued. Refresh after the virtual controller responds.');
+  }));
+}
+
+async function careWorkspace(membership, attempt, departmentOptions) {
+  const {hospital_id:hid,role}=membership;
+  const [residents, orders, versions, tasks, outcomes, staff]=(await Promise.all([
+    client.from('residents').select('id,display_name,room_label,department_id').eq('hospital_id',hid).order('display_name'),
+    client.from('care_orders').select('id,resident_id,department_id').eq('hospital_id',hid),
+    client.from('care_order_versions').select('id,order_id,version,medication_label,order_text,reason').eq('hospital_id',hid).order('version',{ascending:false}),
+    client.from('care_tasks').select('id,order_id,version_id,scheduled_at,status').eq('hospital_id',hid).order('scheduled_at').limit(200),
+    client.from('care_outcomes').select('task_id,outcome,notes,recorded_at').eq('hospital_id',hid).order('recorded_at',{ascending:false}).limit(200),
+    role==='manager'?client.rpc('list_demo_care_staff',{hid}):Promise.resolve({data:[],error:null})
+  ])).map(unwrap);
+  if (attempt!==generation) return;
+
+  const residentById=new Map(residents.map(row=>[row.id,row]));
+  const orderById=new Map(orders.map(row=>[row.id,row]));
+  const versionById=new Map(versions.map(row=>[row.id,row]));
+  const outcomeByTask=new Map(outcomes.map(row=>[row.task_id,row]));
+  const residentLabel=id=>{
+    const row=residentById.get(id);
+    return row ? row.display_name+' · '+row.room_label : 'Resident';
+  };
+  const taskLabel=task=>{
+    const order=orderById.get(task.order_id);
+    const version=versionById.get(task.version_id);
+    return residentLabel(order?.resident_id)+' · '+(version?.medication_label??'Medication')+' · '+new Date(task.scheduled_at).toLocaleString();
+  };
+  const stateLabels={pending:'Pending',review_required:'Review required',recorded:'Recorded'};
+  const outcomesLabels={administered:'Administered',refused:'Refused',missed:'Missed',held:'Held'};
+  const care=section('Medication workflow · staging',node('p','Use synthetic residents and orders. Task outcomes are recorded independently of stock adjustments.'));
+  const queue=tasks.length?dataTable(['Task','Recorded order','Status','Outcome'],tasks.map(task=>{
+    const version=versionById.get(task.version_id);
+    const outcome=outcomeByTask.get(task.id);
+    return [taskLabel(task),version?'v'+version.version+' · '+version.order_text:'—',
+      stateLabels[task.status],outcome?outcomesLabels[outcome.outcome]+' · '+outcome.notes:'—'];
+  })):node('p','No assigned medication tasks.');
+  care.append(queue);
+  view.insertBefore(care,view.querySelector('.table-scroll')?.closest('section')??null);
+
+  const refresh=()=>workspace(membership);
+  const eligible=tasks.filter(t=>t.status==='pending' && Date.parse(t.scheduled_at)<=Date.now());
+  if (role==='nurse' && eligible.length) {
+    let operation;
+    care.append(form('Record a task outcome',[
+      ['tid','Assigned task','',Object.fromEntries(eligible.map(t=>[t.id,taskLabel(t)]))],
+      ['result','Observed outcome','',outcomesLabels],['details','Observation or reason','text']
+    ],'Record outcome',async fields=>{
+      if (!window.confirm('Save this synthetic medication task outcome?')) return;
+      const signature=JSON.stringify(fields);
+      if (operation?.signature!==signature) operation={signature,id:crypto.randomUUID()};
+      unwrap(await client.rpc('record_demo_care_outcome',{hid,op:operation.id,...fields}));
+      await refresh();
+    }));
+  }
+  if (role!=='manager') return;
+  if (!Object.keys(departmentOptions).length) {
+    care.append(node('p','A hospital administrator must add a department before managers can record demo residents.'));
+    return;
+  }
+  care.append(form('Add a demo resident',[
+    ['did','Department','',departmentOptions],['resident_name','Synthetic resident name','text'],['room','Room','text']
+  ],'Add resident',async fields=>{
+    unwrap(await client.rpc('add_demo_resident',{hid,...fields}));
+    await refresh();
+  }));
+  if (!residents.length) return;
+  const residentsOptions=Object.fromEntries(residents.map(r=>[r.id,residentLabel(r.id)]));
+  const orderOptions=Object.fromEntries(orders.map(order=>{
+    const version=versions.find(v=>v.order_id===order.id);
+    return [order.id,residentLabel(order.resident_id)+' · '+(version?.medication_label??'Order')+' · v'+(version?.version??'—')];
+  }));
+  const orderFields=[['medication','Medication label','text'],['instructions','Existing demo order instructions','text'],['change_reason','Reason','text']];
+  care.append(form('Create a demo order',[['rid','Resident','',residentsOptions],...orderFields],'Create order',async fields=>{
+    unwrap(await client.rpc('save_demo_order_version',{hid,existing_order:null,...fields}));
+    await refresh();
+  }));
+  if (!orders.length) return;
+  care.append(form('Add an order version',[['existing_order','Order','',orderOptions],...orderFields],'Save new version',async fields=>{
+    unwrap(await client.rpc('save_demo_order_version',{hid,rid:orderById.get(fields.existing_order).resident_id,...fields}));
+    await refresh();
+  }));
+  care.append(section('Order version history',dataTable(['Resident','Medication','Version','Recorded instruction','Reason'],versions.map(version=>[
+    residentLabel(orderById.get(version.order_id)?.resident_id),version.medication_label,version.version,version.order_text,version.reason
+  ]))));
+  if (!staff.length) {
+    care.append(node('p','Assign a nurse to a department before scheduling tasks.'));
+    return;
+  }
+  const staffOptions=Object.fromEntries(staff.map(row=>[row.user_id,row.user_id]));
+  care.append(form('Schedule or review a demo task',[
+    ['oid','Order','',orderOptions],['when_at','Scheduled time (your browser time zone)','datetime-local'],
+    ['primary_staff','Primary nurse ID','',staffOptions],['backup_staff','Backup nurse ID','',{none:'No backup',...staffOptions}]
+  ],'Save task',async fields=>{
+    unwrap(await client.rpc('schedule_demo_care_task',{hid,...fields,when_at:new Date(fields.when_at).toISOString(),
+      backup_staff:fields.backup_staff==='none'?null:fields.backup_staff}));
+    await refresh();
   }));
 }
 
