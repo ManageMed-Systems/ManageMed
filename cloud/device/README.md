@@ -34,3 +34,28 @@ The gateway derives the hospital and department from the registered device. A ca
 When your board is selected, its firmware can send the same envelope with an HTTPS client. When your YOLO worker is ready, have it map its inference output to a vision result and submit it using the vision credential. Capture upload, private object storage, capture-to-task authorization, and human review are future integrations. The event acknowledgement records telemetry only. It does not authorize compartment access, certify a dose, or adjust inventory.
 
 Run `tests/cabinet-gateway.sql` in staging to check credential boundaries, retries, event ordering, and isolation. Test fixtures roll back.
+
+## Website open and close
+
+A Hospital Admin can queue a command for a registered **Virtual** cabinet after a heartbeat. The web workbench asks for a compartment, desired state, and reason, then requests confirmation. Managers can read the command history. The initial simulator uses a 60-second heartbeat freshness window and a 30-second command deadline.
+
+Use the same environment variables as the telemetry sender and run:
+
+```text
+node cloud/device/simulate-cabinet.mjs <virtual-device-uuid> match
+```
+
+Use `disagree` to simulate mismatched sensors, `failure` for an explicit device failure, or `ignore` to let a claimed command expire. The simulator sends heartbeat events every 15 seconds and polls about every two seconds.
+
+Controller calls use the same HTTPS host and cabinet token headers:
+
+| RPC | JSON body | Return |
+| --- | --- | --- |
+| `claim_cabinet_command_v1` | `did` = device UUID | Command ID, compartment, desired state and deadline, or null |
+| `finish_cabinet_command_v1` | `did`, `command_id`, `outcome` = `observed` or `failed`, `lock_closed`, `door_closed` | Confirmed, failed, or expired |
+
+A claim is issued once. Never run a command after its deadline. A lost claim response leaves the command to expire. A controller retries only the same result receipt, using its original command ID. In simulation an open request is confirmed only when both synthetic sensors report open, and close only when both report closed. Receipt state and operator request are recorded. These endpoints currently accept virtual cabinets only.
+
+For the physical integration, specify whether close means locking a manually closed door or moving a motorized door. Provide the board model, actuator or lock model, and sensor types. Use that information to validate the physical adapter and its local safety rules before enabling physical commands.
+
+Run `tests/virtual-cabinet-commands.sql` for the virtual-control regression checks.

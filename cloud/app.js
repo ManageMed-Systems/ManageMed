@@ -295,6 +295,8 @@ async function cabinetWorkspace(membership, attempt, departmentOptions) {
     }
   }
   if (role==='nurse') return;
+  await cabinetCommands(membership, attempt, devices);
+  if (attempt!==generation) return;
   const events=unwrap(await client.from('cabinet_events')
     .select('device_id,event_type,occurred_at,payload').eq('hospital_id',hid)
     .order('received_at',{ascending:false}).limit(30));
@@ -310,6 +312,36 @@ async function cabinetWorkspace(membership, attempt, departmentOptions) {
     return [labels[event.device_id]??event.device_id,event.event_type.replaceAll('_',' '),
       new Date(event.occurred_at).toLocaleString(),details[event.event_type]?.()??'—'];
   })):node('p','No telemetry received.')));
+}
+
+async function cabinetCommands(membership, attempt, devices) {
+  const hid=membership.hospital_id;
+  const commands=unwrap(await client.from('cabinet_commands')
+    .select('id,device_id,compartment,desired_state,state,expires_at').eq('hospital_id',hid)
+    .order('created_at',{ascending:false}).limit(25));
+  if (attempt!==generation) return;
+  const names=Object.fromEntries(devices.map(device=>[device.id,device.label]));
+  const displayState=command=>['queued','claimed'].includes(command.state) && Date.now()>=Date.parse(command.expires_at)
+    ?'Expired':({queued:'Queued',claimed:'Awaiting sensor feedback',confirmed:'Confirmed',failed:'Failed',expired:'Expired'})[command.state];
+  const history=section('Cabinet commands',commands.length?dataTable(['Device','Compartment','Requested state','Result'],
+    commands.map(command=>[names[command.device_id]??command.device_id,command.compartment,command.desired_state,displayState(command)]))
+    :node('p','No commands recorded.'));
+  view.append(history);
+  if (membership.role!=='hospital_admin') return;
+  const options=Object.fromEntries(devices.filter(device=>device.mode==='virtual').map(device=>[device.id,device.label]));
+  if (!Object.keys(options).length) return;
+  let operation;
+  view.append(form('Request virtual cabinet open or close',[
+    ['did','Virtual cabinet','',options],['slot','Compartment ID','text'],
+    ['target_state','Requested state','',{open:'Open',closed:'Close'}],['request_reason','Simulation reason','text']
+  ],'Queue simulation command',async fields=>{
+    if (!window.confirm('Queue this open or close request for the virtual cabinet?')) return;
+    const signature=JSON.stringify(fields);
+    if (operation?.signature!==signature) operation={signature,id:crypto.randomUUID()};
+    unwrap(await client.rpc('request_cabinet_command_v1',{hid,operation_id:operation.id,...fields}));
+    await workspace(membership);
+    report('Command queued. Refresh after the virtual controller responds.');
+  }));
 }
 
 function dataTable(headers, rows) {
