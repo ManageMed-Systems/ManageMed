@@ -101,7 +101,7 @@ async function workspace(membership) {
   if (verified?.role !== role) { await load();return; }
   view.replaceChildren(node('h2',hospitals.name),node('p',roles[role]),action('All workspaces',load,true));
   if (role !== 'hospital_admin') {
-    view.append(node('p','Cloud membership verified. Inventory and device workflows are planned for a later milestone.'));
+    await operations(membership, attempt);
     return;
   }
   const members = unwrap(await client.from('memberships').select('user_id,role,active').eq('hospital_id',hospital_id));
@@ -128,7 +128,118 @@ async function workspace(membership) {
     box.append(result);
   });
   view.append(list,invite);
+  await operations(membership, attempt, members);
 }
+async function operations(membership, attempt, members = []) {
+  const {hospital_id:hid, role} = membership;
+  const [departments, stock, transactions, alerts] = (await Promise.all([
+    client.from('departments').select('id,name').eq('hospital_id',hid).order('name'),
+    client.from('inventory').select('id,department_id,code,name,unit,quantity,threshold').eq('hospital_id',hid).order('name').limit(200),
+    client.from('inventory_transactions').select('inventory_id,delta,balance,reason,created_at').eq('hospital_id',hid).order('created_at',{ascending:false}).limit(50),
+    client.from('operational_alerts').select('id,department_id,description,severity,status').eq('hospital_id',hid).order('created_at',{ascending:false}).limit(50)
+  ])).map(unwrap);
+  if (attempt !== generation) return;
+  const departmentOptions = Object.fromEntries(departments.map(row=>[row.id,row.name]));
+  const itemOptions = Object.fromEntries(stock.map(row=>[row.id,row.code+' · '+row.name+' · '+departmentOptions[row.department_id]]));
+  const sectionLink = action('Refresh data',()=>workspace(membership),true);
+  view.append(sectionLink);
+  if (role === 'hospital_admin') {
+    view.append(form('Departments',[['name','Department name','text']],'Add department',async ({name})=>{
+      unwrap(await client.rpc('add_department',{hid,department_name:name}));
+      await workspace(membership);
+    }));
+    if (departments.length && members.some(x=>x.active)) {
+      const activeMembers=Object.fromEntries(members.filter(x=>x.active).map(x=>[x.user_id,roles[x.role]+' · '+x.user_id]));
+      view.append(form('Department access',[
+        ['did','Department','',departmentOptions],['staff_id','Member','',activeMembers],
+        ['assigned','Action','',{yes:'Grant access',no:'Revoke access'}]
+      ],'Save assignment',async ({did,staff_id,assigned})=>{
+        unwrap(await client.rpc('set_department_assignment',{hid,did,staff_id,assigned:assigned==='yes'}));
+        await workspace(membership);
+      }));
+    }
+  }
+  const stockPanel=section('Medication inventory');
+  if (!stock.length) stockPanel.append(node('p','No inventory in your assigned departments.'));
+  else stockPanel.append(dataTable(['Medication','Department','Available','Threshold','Status'],stock.map(row=>[
+    row.code+' · '+row.name, departmentOptions[row.department_id],row.quantity+' '+row.unit,
+    row.threshold+' '+row.unit,row.quantity===0?'Out of stock':row.quantity<=row.threshold?'Low stock':'In stock'
+  ])));
+  view.append(stockPanel);
+  const low=stock.filter(row=>row.quantity<=row.threshold);
+  if (low.length && role!=='nurse') view.append(section('Stock warnings',...low.map(row=>
+    node('p',row.name+' · '+departmentOptions[row.department_id]+' · '+row.quantity+' '+row.unit))));
+  if (role==='manager' && departments.length) {
+    view.append(form('Add inventory item',[
+      ['did','Department','',departmentOptions],['item_code','Item code','text'],['item_name','Medication name','text'],
+      ['item_unit','Stock unit','text'],['minimum_stock','Low-stock threshold','number']
+    ],'Add item',async fields=>{
+      unwrap(await client.rpc('add_stock_item',{hid,...fields,minimum_stock:Number(fields.minimum_stock)}));
+      await workspace(membership);
+    }));
+    if (stock.length) {
+      let operation;
+      view.append(form('Record stock adjustment',[
+        ['item_id','Medication','',itemOptions],['amount','Quantity change (positive or negative)','number'],['adjustment_reason','Reason','text']
+      ],'Record adjustment',async fields=>{
+        const signature=JSON.stringify(fields);
+        if (operation?.signature!==signature) operation={signature,id:crypto.randomUUID()};
+        unwrap(await client.rpc('adjust_stock',{hid,...fields,amount:Number(fields.amount),operation_id:operation.id}));
+        await workspace(membership);
+        report('Stock adjustment recorded.');
+      }));
+    }
+  }
+  const ledgerTitle=role==='nurse'?'My inventory activity':'Inventory transactions';
+  view.append(section(ledgerTitle,transactions.length?dataTable(['Item','Change','Balance','Reason','Time'],transactions.map(row=>[
+    itemOptions[row.inventory_id]??'Inventory item',row.delta,row.balance,row.reason,new Date(row.created_at).toLocaleString()
+  ])):node('p','No transactions yet.')));
+  if (departments.length) {
+    view.append(form('Report an operational issue',[
+      ['did','Department','',departmentOptions],['details','Description (use demo data)','text'],
+      ['priority','Severity','',{normal:'Normal',high:'High'}]
+    ],'Submit issue',async fields=>{
+      unwrap(await client.rpc('report_issue',{hid,...fields}));
+      await workspace(membership);
+    }));
+  }
+  const queue=section(role==='nurse'?'My reports':'Alerts and exceptions');
+  if (!alerts.length) queue.append(node('p','No reports yet.'));
+  for (const row of alerts) {
+    const card=node('div');
+    card.className='alert-row';
+    card.append(node('strong',row.description),node('p',departmentOptions[row.department_id]+' · '+row.severity+' · '+row.status));
+    if (role==='manager' && row.status!=='resolved') {
+      const transitions=row.status==='open'?['acknowledged','resolved']:['resolved'];
+      for (const state of transitions) card.append(action(state==='resolved'?'Resolve':'Acknowledge',async ()=>{
+        unwrap(await client.rpc('update_operational_alert',{hid,alert_id:row.id,new_status:state}));
+        await workspace(membership);
+      },true));
+    }
+    queue.append(card);
+  }
+  view.append(queue);
+}
+
+function dataTable(headers, rows) {
+  const container=node('div');
+  container.className='table-scroll';
+  const table=node('table');
+  const header=table.createTHead().insertRow();
+  for (const label of headers) {
+    const cell=node('th',label);
+    cell.scope='col';
+    header.append(cell);
+  }
+  const body=table.createTBody();
+  for (const values of rows) {
+    const row=body.insertRow();
+    for (const value of values) row.insertCell().textContent=value;
+  }
+  container.append(table);
+  return container;
+}
+
 async function load() {
   const attempt = ++generation;
   view.replaceChildren(node('p','Loading workspace…'));
