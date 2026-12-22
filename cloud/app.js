@@ -241,6 +241,8 @@ async function operations(membership, attempt, members = []) {
   view.append(queue);
   await careWorkspace(membership, attempt, departmentOptions);
   if (attempt!==generation) return;
+  await shiftHandover(membership, attempt, departmentOptions);
+  if (attempt!==generation) return;
   await cabinetWorkspace(membership, attempt, departmentOptions);
   if (attempt!==generation) return;
   if (role === 'hospital_admin') {
@@ -344,6 +346,28 @@ async function cabinetCommands(membership, attempt, devices) {
     await workspace(membership);
     report('Command queued. Refresh after the virtual controller responds.');
   }));
+}
+
+async function shiftHandover(membership, attempt, departmentOptions) {
+  const {hospital_id:hid,role}=membership;
+  const entries=unwrap(await client.from('shift_handovers').select('department_id,note,created_at')
+    .eq('hospital_id',hid).order('created_at',{ascending:false}).limit(50));
+  if (attempt!==generation) return;
+  const panel=section('Shift handover',entries.length?dataTable(['Department','Handover note','Recorded'],entries.map(row=>[
+    departmentOptions[row.department_id]??'Department',row.note,new Date(row.created_at).toLocaleString()
+  ])):node('p','No handover notes yet.'));
+  if (role!=='hospital_admin' && Object.keys(departmentOptions).length) {
+    let operation;
+    panel.append(form('Add a synthetic handover note',[
+      ['did','Department','',departmentOptions],['details','Notes for the next shift','text']
+    ],'Post handover',async fields=>{
+      const signature=JSON.stringify(fields);
+      if (operation?.signature!==signature) operation={signature,id:crypto.randomUUID()};
+      unwrap(await client.rpc('post_demo_handover',{hid,operation_id:operation.id,...fields}));
+      await workspace(membership);
+    }));
+  }
+  view.append(panel);
 }
 
 async function careWorkspace(membership, attempt, departmentOptions) {

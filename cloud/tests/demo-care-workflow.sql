@@ -55,5 +55,16 @@ begin
  if exists(select 1 from public.residents) or exists(select 1 from public.care_order_versions) or exists(select 1 from public.care_outcomes)
  then raise exception 'Cross-hospital records visible'; end if;
 end $$;
-select 'demo care workflow assertions passed' as result;
+do $$
+declare h constant uuid:='50000000-0000-4000-9000-000000000001';
+ w constant uuid:='50000000-0000-4010-9000-000000000001'; op uuid:=gen_random_uuid();
+begin
+ perform set_config('request.jwt.claim.sub','50000000-0000-4000-8000-000000000002',true);
+ perform public.post_demo_handover(h,w,op,'Synthetic handover note');
+ perform public.post_demo_handover(h,w,op,'Synthetic handover note');
+ if (select count(*) from public.shift_handovers where id=op)<>1 then raise exception 'Handover retry duplicated'; end if;
+ perform set_config('request.jwt.claim.sub','50000000-0000-4000-8000-000000000003',true);
+ if exists(select 1 from public.shift_handovers) then raise exception 'Cross-hospital handover visible'; end if;
+end $$;
+select 'demo care and handover assertions passed' as result;
 rollback;
