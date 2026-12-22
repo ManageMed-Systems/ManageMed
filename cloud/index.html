@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ManageMed Cloud · Hospital workspace</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f6;color:#203244;font:16px/1.55 system-ui,sans-serif}
+.shell{display:grid;grid-template-columns:minmax(250px,34%) 1fr;min-height:100vh}
+aside{background:#12323f;color:white;padding:clamp(24px,5vw,72px)}
+.brand{font-weight:760;font-size:24px}.mark{display:inline-grid;place-items:center;background:#279a94;width:38px;height:38px;border-radius:10px;margin-right:10px}
+aside h1{font-size:clamp(32px,4vw,56px);line-height:1.06;margin:14vh 0 18px}aside p{color:#c5dde0}
+main{padding:clamp(20px,5vw,72px);max-width:1100px;width:100%;margin:auto}h2{font-size:32px;margin:0 0 12px}h3{margin:0 0 12px}
+section,form{border:1px solid #d4e0e5;border-radius:12px;background:#fff;padding:20px;margin:14px 0}
+label{display:block;font-weight:630;margin:10px 0}input,select{width:100%;margin-top:4px;border:1px solid #bacdd5;border-radius:7px;padding:9px 10px;font:inherit}
+button{background:#147773;color:white;border:0;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer;margin:4px 8px 4px 0}button:disabled{opacity:.6;cursor:wait}
+button.secondary{background:#e6f1f1;color:#145a58}#status{color:#8b3f18;min-height:1.5em;overflow-wrap:anywhere}.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+[hidden]{display:none!important}@media(max-width:700px){.shell{display:block}aside h1{margin:22px 0 12px}}
+.table-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px;border-bottom:1px solid #d4e0e5}th{background:#eaf2f4}.alert-row{padding:10px 0;border-top:1px solid #d4e0e5}.alert-row p{margin:.3em 0;color:#506779}
+.connection{padding:10px 14px;border:1px solid #dbbb87;background:#fff5e5;color:#6c4215;border-radius:8px}
+</style>
+<div class="shell">
+<aside><div class="brand"><span class="mark">+</span>ManageMed</div><h1>Medication access, connected.</h1><p>Hospital onboarding and staff workspaces</p><p>Staging · synthetic data only</p></aside>
+<main><div class="bar"><a href="../index.html">ManageMed home</a><button class="secondary" id="signout" hidden>Sign out</button></div>
+<p id="connection" class="connection" role="status" hidden>You are offline. Cloud changes require an internet connection.</p>
+<p id="status" role="status"></p><div id="view"></div>
+<noscript>JavaScript is required to use ManageMed Cloud.</noscript></main>
+</div>
+<script type="module" src="./app.js"></script>
+</html>
