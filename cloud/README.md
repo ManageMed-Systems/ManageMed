@@ -32,4 +32,8 @@ Edit the root `index.html` for the GitHub Pages homepage. Historical Worker file
 - Disable browser connectivity and verify the workbench shows its offline message. Restore connectivity and use the retry or refresh action.
 - Check that changes from the workbench are recorded in each hospital's audit log as appropriate for the role.
 
-Production requires a separate environment. Resident records, prescription versioning, the medication task state machine, clinical exception rules, private evidence storage, notifications, and physical hardware are subsequent roadmap work.
+Production requires a separate environment. Resident records, prescription versioning, the medication task state machine, clinical exception rules, private evidence storage, notifications, and physical cabinet control are subsequent roadmap work.
+
+## Device telemetry
+
+See [Cabinet and YOLO gateway](device/README.md) for outbound HTTPS, cabinet and vision credentials, and the virtual connection workflow.

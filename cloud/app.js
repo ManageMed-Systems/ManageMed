@@ -239,6 +239,8 @@ async function operations(membership, attempt, members = []) {
     queue.append(card);
   }
   view.append(queue);
+  await cabinetWorkspace(membership, attempt, departmentOptions);
+  if (attempt!==generation) return;
   if (role === 'hospital_admin') {
     const audit = unwrap(await client.from('cloud_audit').select('action,target,actor,created_at')
       .eq('hospital_id',hid).order('created_at',{ascending:false}).limit(50));
@@ -247,6 +249,67 @@ async function operations(membership, attempt, members = []) {
       event.action,event.target,event.actor,new Date(event.created_at).toLocaleString()
     ])) : node('p','No hospital audit events yet.')));
   }
+}
+
+async function cabinetWorkspace(membership, attempt, departmentOptions) {
+  const {hospital_id:hid, role}=membership;
+  const devices=unwrap(await client.from('cabinet_devices')
+    .select('id,department_id,label,mode,last_heartbeat_at,firmware').eq('hospital_id',hid).order('label'));
+  if (attempt!==generation) return;
+  const panel=section('Cabinet devices',devices.length?dataTable(['Cabinet','Department','Mode','Last heartbeat','Firmware'],devices.map(device=>[
+    device.label,departmentOptions[device.department_id]??'Department',device.mode,
+    device.last_heartbeat_at?new Date(device.last_heartbeat_at).toLocaleString():'No heartbeat received',device.firmware??'—'
+  ])):node('p','No cabinets in this workspace.'));
+  view.append(panel);
+  if (role==='hospital_admin' && Object.keys(departmentOptions).length) {
+    view.append(form('Register a cabinet',[
+      ['did','Department','',departmentOptions],['device_label','Cabinet name','text'],
+      ['device_mode','Mode','',{virtual:'Virtual',physical:'Physical telemetry'}]
+    ],'Register cabinet',async fields=>{
+      unwrap(await client.rpc('register_cabinet',{hid,...fields}));
+      await workspace(membership);
+    }));
+    if (devices.length) {
+      const options=Object.fromEntries(devices.map(device=>[device.id,device.label+' · '+device.id]));
+      view.append(form('Device credentials',[
+        ['did','Cabinet','',options],['credential_source','Source','',{cabinet:'Cabinet telemetry',vision:'YOLO worker'}],
+        ['operation','Action','',{rotate:'Issue or replace token',revoke:'Revoke token'}]
+      ],'Apply credential change',async ({operation,...fields},box)=>{
+        box.querySelector('.device-token')?.remove();
+        if (!window.confirm(operation==='rotate'?'Issue a token and invalidate any existing token for this source?':'Revoke the existing token for this source?')) return;
+        const result=unwrap(await client.rpc(operation==='rotate'?'rotate_cabinet_credential':'revoke_cabinet_credential',{hid,...fields}));
+        if (attempt!==generation) return;
+        if (operation==='revoke') {
+          report('Credential revoked.');
+          return;
+        }
+        const token=node('input');
+        token.readOnly=true;
+        token.value=result;
+        token.setAttribute('aria-label','Device token');
+        const resultPanel=section('Copy this one-time token',node('p','Device ID: '+fields.did),
+          node('p','Store the token securely on the selected cabinet or YOLO worker.'),token);
+        resultPanel.className='device-token';
+        box.append(resultPanel);
+      }));
+    }
+  }
+  if (role==='nurse') return;
+  const events=unwrap(await client.from('cabinet_events')
+    .select('device_id,event_type,occurred_at,payload').eq('hospital_id',hid)
+    .order('received_at',{ascending:false}).limit(30));
+  if (attempt!==generation) return;
+  const labels=Object.fromEntries(devices.map(device=>[device.id,device.label]));
+  view.append(section('Latest cabinet events',events.length?dataTable(['Cabinet','Event','Observed','Details'],events.map(event=>{
+    const payload=event.payload;
+    const details={
+      heartbeat:()=>payload.firmware,
+      door_state:()=>payload.compartment_id+' · '+payload.sensor_state.replaceAll('_',' '),
+      vision_result:()=>payload.detected_count+' detected · '+payload.model_version+' · awaiting review'
+    };
+    return [labels[event.device_id]??event.device_id,event.event_type.replaceAll('_',' '),
+      new Date(event.occurred_at).toLocaleString(),details[event.event_type]?.()??'—'];
+  })):node('p','No telemetry received.')));
 }
 
 function dataTable(headers, rows) {
