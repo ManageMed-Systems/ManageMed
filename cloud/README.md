@@ -88,3 +88,7 @@ The current membership schema provides staff IDs and roles, so the directory use
 The isolated `MM-NURSE-DEMO` hospital is marked 演示数据 in the workspace. Its data covers two departments with fictional residents, multiple task and outcome states, a revised order, inventory balances and ledger, exception reports, shift handovers, and three virtual cabinets. Cabinet heartbeat timestamps are fixture records.
 
 To reproduce in a dedicated test project after migrations 001–006, provision and confirm the dedicated `nurse-preview@managemed.example` Auth account through the project's administrator. Run [the nurse fixture](demo/nurse.sql) from a privileged SQL session. The seed checks the account's privileges, uses fixed fixture IDs, and leaves completed work intact on a rerun. It creates a nurse membership for this hospital only. Keep the password outside Git and share it privately with demo users.
+
+### Nurse demo cabinet
+
+In the `MM-NURSE-DEMO` workspace, a nurse assigned to a cabinet's department can use **打开药柜** on the device page. The backend records a simulated confirmed open event and an audit entry. Reusing the same operation ID returns the existing event. Physical cabinets and other hospital workspaces do not use this simulation endpoint. See the [hardware protocol review](device/CLOUD-PROTOCOL-REVIEW.md) for the remaining integration work. Run `tests/demo-nurse-cabinet.sql` after seeding the demo tenant.

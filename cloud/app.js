@@ -528,12 +528,25 @@ async function operations(membership, attempt, page, departmentOptions, query) {
 async function cabinetWorkspace(membership, attempt, departmentOptions) {
   const {hospital_id:hid, role}=membership;
   const devices=unwrap(await client.from('cabinet_devices')
-    .select('id,department_id,label,mode,last_heartbeat_at,firmware').eq('hospital_id',hid).order('label'));
+    .select('id,department_id,label,mode,last_heartbeat_at,firmware,active').eq('hospital_id',hid).order('label'));
   if (attempt!==generation) return;
-  const panel=section('智能药柜',devices.length?dataTable(['药柜','科室','模式','最后心跳','固件'],devices.map(device=>[
-    device.label,departmentOptions[device.department_id]??'科室',device.mode,
-    device.last_heartbeat_at?new Date(device.last_heartbeat_at).toLocaleString():'尚无心跳',device.firmware??'—'
-  ])):node('p','暂无药柜。'));
+  const demo = role==='nurse' && membership.hospitals.code==='MM-NURSE-DEMO';
+  const receipts=demo?unwrap(await client.from('cabinet_commands').select('device_id')
+    .eq('hospital_id',hid).eq('requested_by',membership.user_id).eq('state','confirmed')):[];
+  if (attempt!==generation) return;
+  const opened=new Set(receipts.map(receipt=>receipt.device_id));
+  const headers=['药柜','科室','模式','最后心跳','固件'];
+  if (demo) headers.push('操作');
+  const panel=section('智能药柜',devices.length?dataTable(headers,devices.map(device=>{
+    const row=[device.label,departmentOptions[device.department_id]??'科室',
+      device.mode==='virtual'?'虚拟':'实体遥测',
+      device.last_heartbeat_at?new Date(device.last_heartbeat_at).toLocaleString():'尚无心跳',device.firmware??'—'];
+    if (demo) row.push(device.mode==='virtual'&&device.active
+      ? demoCabinetControl(hid,device,opened.has(device.id),attempt)
+      : '不可开柜');
+    return row;
+  })):node('p','暂无药柜。'));
+  if (demo) panel.append(node('p','演示模式。开柜操作只更新虚拟柜记录。'));
   view.append(panel);
   if (role==='hospital_admin' && Object.keys(departmentOptions).length) {
     view.append(form('登记药柜',[
@@ -586,6 +599,26 @@ async function cabinetWorkspace(membership, attempt, departmentOptions) {
     return [labels[event.device_id]??event.device_id,event.event_type.replaceAll('_',' '),
       new Date(event.occurred_at).toLocaleString(),details[event.event_type]?.()??'—'];
   })):node('p','暂无遥测。')));
+}
+
+function demoCabinetControl(hospitalId, device, hasOpened, attempt) {
+  const controls=node('div');
+  controls.className='page-tools';
+  const result=node('span',hasOpened?'已有模拟开柜记录':'');
+  result.setAttribute('role','status');
+  let operationId;
+  const open=action('打开药柜',async()=>{
+    if (!window.confirm('确认模拟打开 '+device.label+'？')) return;
+    operationId??=crypto.randomUUID();
+    unwrap(await client.rpc('open_demo_nurse_cabinet',{
+      hid:hospitalId,did:device.id,operation_id:operationId
+    }));
+    operationId=undefined;
+    if (attempt===generation) result.textContent='虚拟柜已开启';
+  });
+  open.setAttribute('aria-label','打开药柜 · '+device.label);
+  controls.append(open,result);
+  return controls;
 }
 
 async function cabinetCommands(membership, attempt, devices) {
