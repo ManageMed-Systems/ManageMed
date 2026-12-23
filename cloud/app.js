@@ -258,7 +258,8 @@ function showWorkspace(membership, page, pages) {
   const heading=node('div');
   heading.className='greeting-row';
   const headingText=node('div');
-  const sub=node('p',new Date().toLocaleDateString('zh-CN',{dateStyle:'long'})+' · '+roles[membership.role]);
+  const demo=membership.hospitals.code==='MM-NURSE-DEMO'?' · 演示数据':'';
+  const sub=node('p',new Date().toLocaleDateString('zh-CN',{dateStyle:'long'})+' · '+roles[membership.role]+demo);
   sub.className='date-sub';
   headingText.append(sub,node('h1',pages[page][0]));
   heading.append(headingText);

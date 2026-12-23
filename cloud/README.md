@@ -81,3 +81,10 @@ A separately approved YOLO adapter can accept `{ taskId, image: Blob }` and retu
 The browser smoke check covered both role layouts, the legacy redirect, hash routes, report and invite dialogs, permission guards, 1440px, 768px, and 390px layouts, and capture, retake, confirm, permission denial, absent camera and track cleanup with controlled Chromium camera inputs. The staging browser check used separate manager, nurse and unrelated hospital sessions. The manager created an order and assigned task, the nurse recorded a refusal, the manager saw the result after refresh, and the unrelated hospital was denied. All six existing rollback-only SQL scripts passed on the staging project. No migration is required for this change.
 
 The current membership schema provides staff IDs and roles, so the directory uses member IDs as labels. Display names require a scoped staff profile source. Department assignment limits nurses under the existing policies. Manager and hospital administrator reads follow the existing hospital-wide grants.
+
+
+## Nurse demonstration data
+
+The isolated `MM-NURSE-DEMO` hospital is marked 演示数据 in the workspace. Its data covers two departments with fictional residents, multiple task and outcome states, a revised order, inventory balances and ledger, exception reports, shift handovers, and three virtual cabinets. Cabinet heartbeat timestamps are fixture records.
+
+To reproduce in a dedicated test project after migrations 001–006, provision and confirm the dedicated `nurse-preview@managemed.example` Auth account through the project's administrator. Run [the nurse fixture](demo/nurse.sql) from a privileged SQL session. The seed checks the account's privileges, uses fixed fixture IDs, and leaves completed work intact on a rerun. It creates a nurse membership for this hospital only. Keep the password outside Git and share it privately with demo users.
