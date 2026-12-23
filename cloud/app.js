@@ -786,6 +786,63 @@ function alertStatus(status) {
 function taskStatus(task) {
   return {pending:Date.parse(task.scheduled_at)<Date.now()?'待处理 · 已到期':'待处理',review_required:'待复核',recorded:'已记录'}[task.status]??task.status;
 }
+async function attachPhysicalBench(panel, task, attempt) {
+  const args={tid:task.id};
+  const fetchStatus=()=>client.rpc('nurse_physical_bench',args).then(unwrap);
+  let bench;
+  try { bench=await fetchStatus(); } catch { return; }
+  if(!bench || attempt!==generation) return;
+
+  const row=node('div');
+  row.className='page-tools';
+  const statusLine=node('span');
+  statusLine.setAttribute('role','status');
+  const labels={queued:'已提交，等待设备领取',claimed:'设备正在执行，等待锁传感器',
+    released:'锁传感器确认已释放，请现场检查柜门',
+    unconfirmed:'无法确认锁已释放，请现场检查',
+    not_attempted:'设备未执行开锁，请现场检查',
+    expired:'请求超时，请现场检查'};
+  let operationId;
+  let refreshTimer;
+
+  const open=action('打开药柜',async()=>{
+    if(!window.confirm('确认打开空柜联调设备 '+bench.device+'？')) return;
+    operationId??=crypto.randomUUID();
+    statusLine.textContent='正在提交开锁请求…';
+    try {
+      bench=unwrap(await client.rpc('nurse_physical_bench',{...args,operation_id:operationId}));
+      operationId=undefined;
+    } catch(error) {
+      if(attempt===generation) statusLine.textContent='开锁请求未确认，可刷新后检查状态。';
+      throw error;
+    }
+    if(attempt===generation) setTimeout(render,0);
+  });
+  function render() {
+    if(attempt!==generation) return;
+    clearTimeout(refreshTimer);
+    const pending=['queued','claimed'].includes(bench.state);
+    open.disabled=!bench.available||bench.claimed||pending;
+    statusLine.textContent=labels[bench.state]??'等待操作';
+    if(pending) refreshTimer=setTimeout(verify,2000);
+  }
+  async function verify() {
+    if(attempt!==generation) return;
+    try {
+      const next=await fetchStatus();
+      if(attempt!==generation) return;
+      if(!next) { open.disabled=true;statusLine.textContent='设备授权已取消';return; }
+      bench=next;
+      render();
+    } catch {
+      if(attempt===generation) statusLine.textContent='暂时无法读取设备回执，请点击刷新确认。';
+    }
+  }
+  row.append(open,statusLine);
+  panel.append(section('实体药柜联调',node('p',bench.device+' · 空柜测试'),row));
+  render();
+}
+
 function showTaskDetail(membership,attempt,task,context) {
   const {version,resident,outcome}=context;
   const root=roleRoot(membership);
@@ -838,6 +895,9 @@ function showTaskDetail(membership,attempt,task,context) {
     }
   }
   view.append(panel);
+  if(membership.role==='nurse' && membership.hospitals.code.startsWith('MM-BENCH-')) {
+    void attachPhysicalBench(panel,task,attempt);
+  }
 }
 
 async function careWorkspace(membership, attempt, departmentOptions,page,detail,query) {
