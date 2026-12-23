@@ -8,11 +8,11 @@ The cloud workbench starts at `cloud/`. GitHub Pages publishes the static fronte
 | --- | --- | --- |
 | `index.html` | Public GitHub Pages homepage | Product information |
 | `cloud/index.html` | Cloud staging workbench | Dedicated Supabase staging project |
-| `nurse.html`, `manager.html` | Linked public demos | Synthetic data in browser storage |
+| `nurse.html`, `manager.html` | Redirects to the unified workbench | Session and role resolved in Supabase |
 | `nurse-dashboard.html`, `manager-dashboard.html` | Earlier standalone interface prototypes | Synthetic data |
 | `worker/landing.html`, `worker/dashboard.html`, `worker/routes.mjs` | Earlier ChatGPT Sites deployment, built with `build.mjs` | Separate deployment and browser storage |
 
-Edit the root `index.html` for the GitHub Pages homepage. Historical Worker files are retained so the old deployment can still be built. Browser demo data stays on the demo side. Staff should enter synthetic test data in staging.
+Edit the root `index.html` for the GitHub Pages homepage. Historical Worker files are retained so the old deployment can still be built. Earlier prototype files remain separate from the workbench. Use synthetic test data in staging.
 
 ## Staging setup
 
@@ -45,3 +45,39 @@ A hospital administrator first creates a department, adds members and assigns nu
 Assigned nurses can record one outcome when a task is due. Pending tasks affected by an order revision require manager review. Recorded outcomes, timestamps and order version references are retained. Stock changes remain a separate manager workflow. Run the rollback-only `tests/demo-care-workflow.sql` to check role boundaries, tenant isolation, scheduling retries, task review, and outcome history.
 
 This demonstration covers manual scheduling. Recurring generation, automatic escalation, clinical stock linkage, bedside evidence, and clinical validation remain separate roadmap items.
+
+
+## Unified workspace
+
+The public homepage links to `cloud/`. Supabase resolves the user's hospital and role before opening `#/nurse/<hospital-id>/overview` or `#/hospital/<hospital-id>/overview`. Module and detail links support refresh and browser history. Managers schedule and review medication tasks. Hospital administrators handle membership, department assignments and audit. Both use the existing Supabase permissions. Platform approvals and onboarding have dedicated routes.
+
+The workbench reloads cloud data after writes. Visible overviews refetch once per minute, and every workspace has a refresh control. Dates in task and staff history use the browser time zone. The nurse and hospital workspaces share the original nurse stylesheet.
+
+### Nurse control inventory
+
+| Previous control | Intended action and cloud equivalent | Permission | Verification |
+| --- | --- | --- | --- |
+| Home rail and today overview | Open the nurse overview and today's cloud task summary | Active nurse membership and assigned tasks | Browser overview, mobile and tablet passed |
+| Task rail, 待发药清单 and 查看 | Open task list or dated calendar, choose a task by ID | Assigned nurse task reads | Browser navigation, refresh and back passed |
+| 我的住户 | Open the cloud resident list and search displayed rows | Department-scoped RLS | Browser page passed |
+| Medication rail and 药品低库存上报 | Open medication tasks, inventory, or a stock report from the quick action | Assigned tasks and department alert rights | Browser routes and dialog passed |
+| Alert rail, plus button and bell | Open the report dialog or alert history | Nurse's own reports, scoped by department | Browser route, dialog and Escape passed |
+| 医嘱变更报核 | Filter tasks awaiting order review, then use the task-level report action if needed | Authorized task read and department report rights | Browser task route and staging revision SQL passed |
+| 住户拒服登记, 确认已发药 | Open an assigned due task and record a distinct result through `record_demo_care_outcome` | Server validates membership, assignment, due time, version and retries | Refusal verified across two real staging sessions, other outcomes share the same form and RPC |
+| 标记异常 and old report type chooser | Open the report form from a task, with its record ID and report type in the draft | `report_issue` checks department | Browser dialog, inventory and alert SQL passed |
+| 待处理, 已处理, 已逾期 | Filter the authorized task list with URL state | Task read RLS | Browser routes and history passed |
+| Cancel, Close, Submit | Close native dialog or submit through the existing Supabase RPC | Mutation's existing server policy | Browser Escape and close passed, staging outcome submission passed |
+| Switch to manager, project home, theme and avatar | Switch organizations and roles assigned by Supabase, return to homepage, change theme, or sign out | Authenticated account for workspaces, local browser preference for theme | Browser route guards and legacy redirect passed |
+| Disabled cloud sync button | Refresh the cloud-backed overview or wait for its periodic refresh | Active workspace membership | Browser refresh and staging read-back passed |
+
+### Medication camera and future recognition
+
+`camera.js` returns a JPEG `Blob` to the open task only after the user confirms a photo. The task keeps a temporary object URL for that preview and releases it on discard, refresh, navigation or sign-out. The capture session requests only video, prefers a rear camera, and stops tracks when a frame is captured or the camera closes.
+
+A separately approved YOLO adapter can accept `{ taskId, image: Blob }` and return a task-scoped inference response for human review. The current capture interface performs no network request, upload, inference, medication update, or inventory update. The existing cabinet event gateway continues to handle its own device events.
+
+### Verification
+
+The browser smoke check covered both role layouts, the legacy redirect, hash routes, report and invite dialogs, permission guards, 1440px, 768px, and 390px layouts, and capture, retake, confirm, permission denial, absent camera and track cleanup with controlled Chromium camera inputs. The staging browser check used separate manager, nurse and unrelated hospital sessions. The manager created an order and assigned task, the nurse recorded a refusal, the manager saw the result after refresh, and the unrelated hospital was denied. All six existing rollback-only SQL scripts passed on the staging project. No migration is required for this change.
+
+The current membership schema provides staff IDs and roles, so the directory uses member IDs as labels. Display names require a scoped staff profile source. Department assignment limits nurses under the existing policies. Manager and hospital administrator reads follow the existing hospital-wide grants.

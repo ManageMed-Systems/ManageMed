@@ -1,29 +1,60 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ManageMed Cloud · Hospital workspace</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f1f5f6;color:#203244;font:16px/1.55 system-ui,sans-serif}
-.shell{display:grid;grid-template-columns:minmax(250px,34%) 1fr;min-height:100vh}
-aside{background:#12323f;color:white;padding:clamp(24px,5vw,72px)}
-.brand{font-weight:760;font-size:24px}.mark{display:inline-grid;place-items:center;background:#279a94;width:38px;height:38px;border-radius:10px;margin-right:10px}
-aside h1{font-size:clamp(32px,4vw,56px);line-height:1.06;margin:14vh 0 18px}aside p{color:#c5dde0}
-main{padding:clamp(20px,5vw,72px);max-width:1100px;width:100%;margin:auto}h2{font-size:32px;margin:0 0 12px}h3{margin:0 0 12px}
-section,form{border:1px solid #d4e0e5;border-radius:12px;background:#fff;padding:20px;margin:14px 0}
-label{display:block;font-weight:630;margin:10px 0}input,select{width:100%;margin-top:4px;border:1px solid #bacdd5;border-radius:7px;padding:9px 10px;font:inherit}
-button{background:#147773;color:white;border:0;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer;margin:4px 8px 4px 0}button:disabled{opacity:.6;cursor:wait}
-button.secondary{background:#e6f1f1;color:#145a58}#status{color:#8b3f18;min-height:1.5em;overflow-wrap:anywhere}.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-[hidden]{display:none!important}@media(max-width:700px){.shell{display:block}aside h1{margin:22px 0 12px}}
-.table-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px;border-bottom:1px solid #d4e0e5}th{background:#eaf2f4}.alert-row{padding:10px 0;border-top:1px solid #d4e0e5}.alert-row p{margin:.3em 0;color:#506779}
-.connection{padding:10px 14px;border:1px solid #dbbb87;background:#fff5e5;color:#6c4215;border-radius:8px}
-</style>
+<title>ManageMed · 云端工作台</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./nurse.css">
+<link rel="stylesheet" href="./workspace.css">
+</head>
+<body>
+<nav class="sidebar" id="navigation" aria-label="工作台导航" hidden></nav>
 <div class="shell">
-<aside><div class="brand"><span class="mark">+</span>ManageMed</div><h1>Medication access, connected.</h1><p>Hospital onboarding and staff workspaces</p><p>Staging · synthetic data only</p></aside>
-<main><div class="bar"><a href="../index.html">ManageMed home</a><button class="secondary" id="signout" hidden>Sign out</button></div>
-<p id="connection" class="connection" role="status" hidden>You are offline. Cloud changes require an internet connection.</p>
-<p id="status" role="status"></p><div id="view"></div>
-<noscript>JavaScript is required to use ManageMed Cloud.</noscript></main>
+  <header class="topbar">
+    <div class="org-title"><span class="org-logo">M</span><span id="organisation">ManageMed</span></div>
+    <div class="top-actions" id="workspace-actions" hidden>
+      <input class="search-box" id="workspace-search" type="search" placeholder="搜索住户、任务或人员" aria-label="搜索住户、任务或人员">
+      <button type="button" class="plus-btn" id="quick-report" aria-label="上报异常">+</button>
+      <button type="button" class="bell-wrap" id="reports-link" aria-label="查看异常">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      </button>
+      <details id="account-menu"><summary class="avatar" aria-label="账户菜单">M</summary><div class="account-menu card">
+        <a href="#/workspaces">切换机构</a><a href="../index.html">项目首页</a>
+        <button class="btn-outline" type="button" id="theme-toggle" aria-pressed="false">切换深浅主题</button>
+        <button class="btn-outline" type="button" id="signout">退出登录</button>
+      </div></details>
+    </div>
+  </header>
+  <main class="main" id="main-content">
+    <p id="connection" class="connection" role="status" hidden>当前离线。恢复网络后可重新加载或提交操作。</p>
+    <p id="status" role="status"></p>
+    <div id="view" class="auth-view"></div>
+    <noscript>启用 JavaScript 后即可使用 ManageMed 工作台。</noscript>
+  </main>
 </div>
+<dialog id="form-dialog" class="cloud-dialog" aria-labelledby="form-title">
+  <header class="modal-head"><h3 id="form-title"></h3><button type="button" class="btn-outline" data-close-form>关闭</button></header>
+  <div class="modal-body"><p class="dialog-status" role="status"></p><div id="form-content"></div></div>
+</dialog>
+<dialog id="camera-dialog" class="cloud-dialog" aria-labelledby="camera-title">
+  <header class="modal-head"><h3 id="camera-title">拍摄核验</h3><button type="button" class="btn-outline" data-camera-close>关闭</button></header>
+  <div class="modal-body">
+    <p data-task-context></p>
+    <div class="camera-preview">
+      <p role="status">摄像头预览</p>
+      <video muted playsinline></video><img alt="刚拍摄的照片" hidden>
+    </div>
+    <p class="muted">AI 识别功能待接入</p>
+    <p class="muted">请拍摄演示物品。照片仅供当前任务预览，不会保存到云端。</p>
+  </div>
+  <div class="modal-foot">
+    <button type="button" class="btn-outline" data-camera-close>取消</button>
+    <button type="button" class="btn-outline" data-retake disabled>重拍 / 重试</button>
+    <button type="button" class="btn-blue" data-capture disabled>拍摄</button>
+    <button type="button" class="btn-outline" data-confirm disabled>确认照片</button>
+  </div>
+</dialog>
+<template id="rail-icons"><svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/></svg><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/></svg><svg viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg></template>
 <script type="module" src="./app.js"></script>
-</html>
+</body></html>
