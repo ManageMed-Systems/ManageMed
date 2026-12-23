@@ -10,11 +10,12 @@
   <title>ManageMed One — A clearer path to every dose</title>
   <link rel="canonical" href="https://www.managemed.com.cn/">
   <link rel="icon" type="image/svg+xml" href="./showcase/mark.svg">
-  <link rel="stylesheet" href="./showcase/site.css">
+  <link rel="preload" href="./showcase/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./showcase/site.css?v=wide">
   <script type="importmap">
     {"imports":{"three":"./showcase/vendor/three.module.min.js","three/addons/":"./showcase/vendor/"}}
   </script>
-  <script type="module" src="./showcase/viewer.js"></script>
+  <script type="module" src="./showcase/viewer.js?v=wide"></script>
 </head>
 <body>
   <header class="header frame">
@@ -55,30 +56,23 @@
       </figure>
     </section>
 
-    <section class="workflow section" id="workflow" aria-labelledby="workflow-title">
-      <div class="section-intro">
+    <div class="detail-band">
+      <section id="workflow" aria-labelledby="workflow-title">
         <p class="kicker">The workflow</p>
-        <h2 id="workflow-title">From reminder<br>to round.</h2>
-        <p>Follow a medication task across the web workspace and connected cabinet.</p>
-      </div>
-      <div class="workflow-steps">
-        <article><h3>See what’s due</h3><p>Start with a scheduled task and find the resident, medication and planned time in one place.</p></article>
-        <article><h3>Open the cabinet</h3><p>Request access from the web workspace or the cabinet screen once the task is selected.</p></article>
-        <article><h3>Check, then record</h3><p>A cabinet camera and planned YOLO recognition support the check. The nurse reviews the result and records what happened.</p></article>
-      </div>
-    </section>
+        <h2 id="workflow-title">From reminder to round.</h2>
+        <div class="workflow-steps">
+          <article><h3>See what’s due</h3><p>Find the resident, medication and time in one scheduled task.</p></article>
+          <article><h3>Open the cabinet</h3><p>Request access from the web workspace or cabinet screen.</p></article>
+          <article><h3>Check, then record</h3><p>Camera-assisted recognition is in development. The nurse reviews and records each outcome.</p></article>
+        </div>
+      </section>
 
-    <section class="story section" id="story" aria-labelledby="story-title">
-      <div class="section-intro">
+      <section id="story" aria-labelledby="story-title">
         <p class="kicker">Our story</p>
-        <h2 id="story-title">Built around<br>the nurse.</h2>
-      </div>
-      <div class="story-copy">
-        <p class="lead">We started with a question. How can a care team follow a medication task from the first reminder to the next shift’s handover?</p>
-        <p>Our mission is to make that path easier to follow. We’re building ManageMed around three principles: clear next steps, traceable actions and decisions that stay with the care team.</p>
-        <p>The web workspace already demonstrates scheduled tasks, virtual cabinet access and recorded outcomes. Physical cabinet control and camera recognition are in development.</p>
-      </div>
-    </section>
+        <h2 id="story-title">Built around the nurse.</h2>
+        <p class="story-copy">We started by asking how care teams could follow a medication task from reminder to handover. Our goal is a clear next step, a record of each action and decisions that stay with the care team.</p>
+      </section>
+    </div>
   </main>
 
   <footer class="footer frame">

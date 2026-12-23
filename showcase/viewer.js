@@ -77,7 +77,7 @@ async function start() {
     camera.aspect = width / height;
     const distance = width < 500 ? 7.65 : 6.75;
     camera.position.set(0, 1.45, distance * Math.max(1, .92 / camera.aspect));
-    camera.lookAt(0, -.02, 0);
+    camera.lookAt(0, width < 500 ? -.18 : -.02, 0);
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
     render();
