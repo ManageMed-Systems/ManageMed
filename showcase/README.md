@@ -7,3 +7,5 @@ The viewer loads `cabinets-matrix-v2.glb` from the `data-model` attribute on `#m
 Three.js 0.164.1 and the included addons are vendored under `vendor/`. The license is included there.
 
 The showcase uses Space Grotesk Variable and IBM Plex Mono, hosted locally under `fonts/` with their respective SIL Open Font Licenses.
+
+The page copy and viewer hints are localised by `i18n.js` (English / 中文, remembered in `localStorage`). Text nodes carry `data-i18n` keys; add new keys to both language tables there.

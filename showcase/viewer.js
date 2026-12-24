@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+
 const viewport = document.querySelector('#model-viewport');
 const canvas = document.querySelector('#model-canvas');
 const hint = document.querySelector('#viewer-hint');
@@ -10,6 +12,13 @@ let draw;
 let preview;
 let frame;
 const controls = document.querySelector('#viewer-controls');
+let hintKey = 'viewer.loading';
+
+function setHint(key) {
+  hintKey = key;
+  hint.textContent = t(key);
+}
+window.addEventListener('languagechange', () => setHint(hintKey));
 
 function render() {
   const { clientWidth: width, clientHeight: height } = viewport;
@@ -30,12 +39,12 @@ function show(renderer, quality) {
   canvas.hidden = false;
   render();
   viewport.dataset.ready = quality;
-  hint.textContent = 'Drag to rotate · 360°';
+  setHint('viewer.drag');
   controls.hidden = false;
 }
 
 async function start() {
-  hint.textContent = 'Loading 3D model…';
+  setHint('viewer.loading');
   try {
     const { quickView } = await import('./matrix-preview.js');
     preview = await quickView(canvas);
@@ -52,7 +61,7 @@ async function start() {
     }
   } catch (error) {
     if (!draw) {
-      hint.textContent = '3D unavailable · Reload to retry';
+      setHint('viewer.unavailable');
       console.error('Unable to load the cabinet', error);
     }
   }
@@ -91,7 +100,7 @@ canvas.addEventListener('webglcontextlost', event => {
   canvas.hidden = true;
   delete viewport.dataset.ready;
   controls.hidden = true;
-  hint.textContent = 'Restoring 3D view…';
+  setHint('viewer.restoring');
 });
 canvas.addEventListener('webglcontextrestored', () => {
   draw = undefined;

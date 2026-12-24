@@ -11,29 +11,35 @@
   <link rel="canonical" href="https://www.managemed.com.cn/">
   <link rel="icon" type="image/svg+xml" href="./showcase/mark.svg">
   <link rel="preload" href="./showcase/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="./showcase/site.css?v=matrix-v2-retx">
+  <link rel="stylesheet" href="./showcase/site.css?v=matrix-v2-i18n">
   <script type="importmap">
     {"imports":{"three":"./showcase/vendor/three.module.min.js","three/addons/":"./showcase/vendor/"}}
   </script>
-  <script type="module" src="./showcase/viewer.js?v=matrix-interactive"></script>
+  <script type="module" src="./showcase/viewer.js?v=matrix-interactive-i18n"></script>
 </head>
 <body>
   <header class="header frame">
-    <a class="wordmark" href="./" aria-label="ManageMed home"><img src="./showcase/mark.svg" alt="" width="24" height="24">ManageMed</a>
-    <nav aria-label="Main navigation">
-      <a href="#prototype">Prototype</a>
-      <a href="#story">Our story</a>
+    <a class="wordmark" href="./" aria-label="ManageMed home" data-i18n-aria="nav.home"><img src="./showcase/mark.svg" alt="" width="24" height="24">ManageMed</a>
+    <nav aria-label="Main navigation" data-i18n-aria="nav.label">
+      <a href="#prototype" data-i18n="nav.prototype">Prototype</a>
+      <a href="#story" data-i18n="nav.story">Our story</a>
     </nav>
-    <a class="platform-link" href="./platform.html">Visit platform <span aria-hidden="true">↗</span></a>
+    <div class="header-actions">
+      <div class="lang-switch" role="group" aria-label="Language" data-i18n-aria="lang.label">
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" class="lang-btn" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+      <a class="platform-link" href="./platform.html"><span data-i18n="nav.platform">Visit platform</span> <span aria-hidden="true">↗</span></a>
+    </div>
   </header>
 
   <main class="frame">
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <p class="kicker">ManageMed One</p>
-        <h1 id="hero-title">A clearer path<br> to every dose.</h1>
-        <p class="hero-summary">One connected workflow for medication reminders, cabinet access and nurse-led verification.</p>
-        <a class="primary" href="#workflow">See how it works <span aria-hidden="true">↘</span></a>
+        <h1 id="hero-title" data-i18n-html="hero.title">A clearer path<br> to every dose.</h1>
+        <p class="hero-summary" data-i18n="hero.summary">One connected workflow for medication reminders, cabinet access and nurse-led verification.</p>
+        <a class="primary" href="#workflow"><span data-i18n="hero.cta">See how it works</span> <span aria-hidden="true">↘</span></a>
       </div>
 
       <figure class="prototype" id="prototype" aria-labelledby="prototype-title">
@@ -43,14 +49,14 @@
         </figcaption>
         <div class="model-viewport" id="model-viewport" data-model="./showcase/cabinets-matrix-v2.glb">
           <div class="poster" aria-hidden="true"></div>
-          <canvas id="model-canvas" aria-label="Interactive three-dimensional medication cabinet. Drag or use the arrow keys to rotate." tabindex="0" hidden></canvas>
+          <canvas id="model-canvas" aria-label="Interactive three-dimensional medication cabinet. Drag or use the arrow keys to rotate." data-i18n-aria="viewer.canvas" tabindex="0" hidden></canvas>
         </div>
         <div class="prototype-footer">
           <span id="viewer-hint">Prototype view</span>
           <div class="viewer-controls" id="viewer-controls" hidden>
-            <button type="button" id="rotate-left" aria-label="Rotate left">←</button>
-            <button type="button" id="reset-view" aria-label="Reset view">↻</button>
-            <button type="button" id="rotate-right" aria-label="Rotate right">→</button>
+            <button type="button" id="rotate-left" aria-label="Rotate left" data-i18n-aria="viewer.rotateLeft">←</button>
+            <button type="button" id="reset-view" aria-label="Reset view" data-i18n-aria="viewer.reset">↻</button>
+            <button type="button" id="rotate-right" aria-label="Rotate right" data-i18n-aria="viewer.rotateRight">→</button>
           </div>
         </div>
       </figure>
@@ -58,26 +64,26 @@
 
     <div class="detail-band">
       <section id="workflow" aria-labelledby="workflow-title">
-        <p class="kicker">The workflow</p>
-        <h2 id="workflow-title">From reminder to round.</h2>
+        <p class="kicker" data-i18n="workflow.kicker">The workflow</p>
+        <h2 id="workflow-title" data-i18n="workflow.title">From reminder to round.</h2>
         <div class="workflow-steps">
-          <article><h3>See what’s due</h3><p>Find the resident, medication and time in one scheduled task.</p></article>
-          <article><h3>Open the cabinet</h3><p>Request access from the web workspace or cabinet screen.</p></article>
-          <article><h3>Check, then record</h3><p>Camera-assisted recognition is in development. The nurse reviews and records each outcome.</p></article>
+          <article><h3 data-i18n="workflow.s1.title">See what’s due</h3><p data-i18n="workflow.s1.body">Find the resident, medication and time in one scheduled task.</p></article>
+          <article><h3 data-i18n="workflow.s2.title">Open the cabinet</h3><p data-i18n="workflow.s2.body">Request access from the web workspace or cabinet screen.</p></article>
+          <article><h3 data-i18n="workflow.s3.title">Check, then record</h3><p data-i18n="workflow.s3.body">Camera-assisted recognition is in development. The nurse reviews and records each outcome.</p></article>
         </div>
       </section>
 
       <section id="story" aria-labelledby="story-title">
-        <p class="kicker">Our story</p>
-        <h2 id="story-title">Built around the nurse.</h2>
-        <p class="story-copy">We started by asking how care teams could follow a medication task from reminder to handover. Our goal is a clear next step, a record of each action and decisions that stay with the care team.</p>
+        <p class="kicker" data-i18n="story.kicker">Our story</p>
+        <h2 id="story-title" data-i18n="story.title">Built around the nurse.</h2>
+        <p class="story-copy" data-i18n="story.body">We started by asking how care teams could follow a medication task from reminder to handover. Our goal is a clear next step, a record of each action and decisions that stay with the care team.</p>
       </section>
     </div>
   </main>
 
   <footer class="footer frame">
-    <a class="wordmark" href="./" aria-label="ManageMed home"><img src="./showcase/mark.svg" alt="" width="22" height="22">ManageMed</a>
-    <a href="./platform.html">Visit platform <span aria-hidden="true">↗</span></a>
+    <a class="wordmark" href="./" aria-label="ManageMed home" data-i18n-aria="nav.home"><img src="./showcase/mark.svg" alt="" width="22" height="22">ManageMed</a>
+    <a href="./platform.html"><span data-i18n="nav.platform">Visit platform</span> <span aria-hidden="true">↗</span></a>
   </footer>
 </body>
 </html>
