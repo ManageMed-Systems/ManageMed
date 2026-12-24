@@ -13,6 +13,9 @@ let recovery = false;
 
 function showConnection() {
   connection.hidden = navigator.onLine;
+  const indicator=document.querySelector('#sidebar-connection');
+  indicator.textContent=navigator.onLine?'● 网络可用':'● 当前离线';
+  indicator.toggleAttribute('data-offline',!navigator.onLine);
 }
 
 function showLoadError(retry) {
@@ -31,7 +34,7 @@ function node(tag, text) {
   return element;
 }
 function report(message = '') {
-  (formDialog.open ? dialogStatus : status).textContent = message;
+  (formDialog.open ? dialogStatus : document.querySelector('#drawer-status') ?? status).textContent = message;
 }
 function unwrap({data,error}) {
   if (error) throw Error(error.message);
@@ -56,23 +59,25 @@ async function busy(button, callback) {
   catch (error) { report(error.message); }
   finally { button.disabled = false; }
 }
-function form(title, fields, label, callback) {
+function form(title, fields, label, callback, {inline=false}={}) {
   const box = node('form');
   box.className='form-fields';
   if (!activeContext) box.append(node('h3',title));
   for (const [name, caption, type, choices] of fields) {
     const field = node('label', caption);
-    const input = node(choices ? 'select' : 'input');
+    const input = node(choices ? 'select' : type==='textarea'?'textarea':'input');
     input.name = name;
     input.required = true;
     if (choices) {
+      if (inline) { const prompt=node('option','请选择'); prompt.value=''; prompt.disabled=true; prompt.selected=true; input.append(prompt); }
       for (const [value,text] of Object.entries(choices)) {
         const option = node('option',text);
         option.value = value;
         input.append(option);
       }
     } else {
-      input.type = type;
+      if (type==='textarea') { input.rows=3;input.minLength=3;input.maxLength=300; }
+      else input.type = type;
       if (type === 'password') input.autocomplete = name === 'password' && label === '登录' ? 'current-password' : 'new-password';
     }
     field.append(input);
@@ -85,7 +90,7 @@ function form(title, fields, label, callback) {
     event.preventDefault();
     busy(submit, () => callback(Object.fromEntries(new FormData(box)),box));
   });
-  if (!activeContext) return box;
+  if (!activeContext || inline) return box;
   const trigger=action(title,()=>{
     closeForm();
     camera.dismiss();
@@ -148,7 +153,41 @@ function recoveryScreen() {
 const navigation=document.querySelector('#navigation');
 const orgTitle=document.querySelector('#organisation');
 const workspaceActions=document.querySelector('#workspace-actions');
-const search=document.querySelector('#workspace-search');
+const sidebar=document.querySelector('#sidebar');
+const navToggle=document.querySelector('#nav-toggle');
+const navBackdrop=document.querySelector('#nav-backdrop');
+const refreshButton=document.querySelector('#workspace-refresh');
+let taskDrawer;
+let drawerReturn;
+let detailOrigin;
+let restoreTaskFocus;
+function setMenu(open, restore=false) {
+  sidebar.classList.toggle('mobile-open',open);
+  document.body.classList.toggle('menu-open',open);
+  navBackdrop.hidden=!open;
+  navToggle.setAttribute('aria-expanded',String(open));
+  if(open) navigation.querySelector('a[aria-current], a')?.focus();
+  if(restore) navToggle.focus();
+}
+navToggle.onclick=()=>setMenu(!sidebar.classList.contains('mobile-open'));
+navBackdrop.onclick=()=>setMenu(false,true);
+const compactNav=matchMedia('(max-width:950px)');
+compactNav.addEventListener('change',()=>setMenu(false));
+document.addEventListener('keydown',event=>{
+  if (document.querySelector('dialog[open]')) return;
+  if(event.key==='Escape'){
+    if(sidebar.classList.contains('mobile-open')) setMenu(false,true);
+    else if(taskDrawer?.isConnected) drawerReturn.click();
+  }
+  if(event.key==='Tab'&&taskDrawer?.isConnected&&matchMedia('(max-width:690px)').matches){
+    const items=[...taskDrawer.querySelectorAll('a[href],button,input,select,textarea')].filter(element=>!element.disabled&&element.getClientRects().length);
+    const first=items[0], last=items.at(-1);
+    if(first&&(!taskDrawer.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last))){
+      event.preventDefault();
+      (event.shiftKey?last:first).focus();
+    }
+  }
+});
 const formDialog=document.querySelector('#form-dialog');
 const formContent=document.querySelector('#form-content');
 const formTitle=document.querySelector('#form-title');
@@ -166,11 +205,12 @@ themeButton.onclick=()=>{
 };
 const camera=createMedicationCamera(document.querySelector('#camera-dialog'));
 const uidPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const commonPages={overview:['工作台',0],tasks:['我的任务',1],residents:['我的住户',2],calendar:['日历与排班',1],
-  medication:['配药与发药',3],alerts:['异常上报',4],handover:['班次交接',4],history:['历史记录',1],inventory:['药品库存',3],devices:['药柜状态',3]};
-const hospitalPages={overview:['医院工作台',0],staff:['护士管理',2],residents:['科室与住户',2],tasks:['医嘱与任务',1],
-  calendar:['日历与排班',1],inventory:['库存管理',3],devices:['智能药柜',3],alerts:['异常审核',4],
-  handover:['班次交接',4],settings:['设置与审计',0]};
+const commonPages={overview:['工作台',0],tasks:['给药任务',1],calendar:['日历与排班',5],residents:['我的住户',2],
+  inventory:['药品库存',3],devices:['药柜状态',6],alerts:['异常上报',7],handover:['班次交接',8],history:['历史记录',9],
+  medication:['给药任务',1]};
+const hospitalPages={overview:['工作台',0],staff:['护士管理',2],tasks:['医嘱与任务',1],residents:['科室与住户',2],
+  calendar:['日历与排班',5],inventory:['库存管理',3],devices:['智能药柜',6],alerts:['异常审核',7],
+  handover:['班次交接',8],settings:['设置与审计',10]};
 let activeContext;
 let previewUrl;
 let overviewRefresh;
@@ -187,6 +227,10 @@ function releasePage() {
   clearInterval(overviewRefresh);
   closeForm();
   camera.dismiss();
+  taskDrawer=undefined;
+  drawerReturn=undefined;
+  document.body.classList.remove('detail-open');
+  setMenu(false);
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl=undefined;
   document.querySelector('#account-menu').open=false;
@@ -196,11 +240,13 @@ window.addEventListener('pagehide',releasePage);
 function clearWorkspace() {
   releasePage();
   activeContext=undefined;
-  navigation.hidden=true;
+  sidebar.hidden=navToggle.hidden=true;
+  document.body.classList.remove('workspace-open');
   navigation.replaceChildren();
   orgTitle.textContent='ManageMed';
   workspaceActions.hidden=true;
-  document.querySelector('.shell').style.marginLeft='0';
+  document.querySelector('#workspace-role').textContent='';
+  document.querySelector('#demo-indicator').hidden=true;
   view.className='auth-view';
 }
 
@@ -213,63 +259,63 @@ function routeLink(label,href,primary=false) {
 function roleRoot(membership) {
   return '#/'+(membership.role==='nurse'?'nurse':'hospital')+'/'+membership.hospital_id;
 }
+function icon(index) {
+  const glyph=document.querySelector('#rail-icons').content.querySelectorAll('svg')[index].cloneNode(true);
+  glyph.setAttribute('aria-hidden','true');
+  return glyph;
+}
+
 function showWorkspace(membership, page, pages) {
   const root=roleRoot(membership);
+  const role=roles[membership.role];
+  const isNurse=membership.role==='nurse';
+  const demo=/^(MM-NURSE-DEMO$|MM-BENCH-)/.test(membership.hospitals.code);
   orgTitle.textContent=membership.hospitals.name;
-  workspaceActions.hidden=navigation.hidden=signout.hidden=false;
-  document.querySelector('.shell').style.removeProperty('margin-left');
+  document.querySelector('#workspace-role').textContent='/ '+role+'端';
+  document.querySelector('#demo-indicator').hidden=!demo;
+  document.querySelector('#sidebar-hospital').textContent=membership.hospitals.name;
+  document.querySelector('#sidebar-scope').textContent=role;
+  document.querySelector('#account-role').textContent=role+'账户';
+  document.querySelector('#account-initial').textContent=isNurse?'N':membership.role==='manager'?'M':'A';
+  workspaceActions.hidden=sidebar.hidden=navToggle.hidden=signout.hidden=false;
+  document.body.classList.add('workspace-open');
   view.className='workspace-panel';
   navigation.replaceChildren();
-  const icons=document.querySelector('#rail-icons').content.querySelectorAll('svg');
-  for (const [key,[caption,icon]] of Object.entries(pages)) {
-    const item=node('div');
-    item.className='side-item';
-    const link=node('a');
-    link.href=root+'/'+key;
-    link.className='side-btn'+(key===page?' active':'');
-    link.setAttribute('aria-label',caption);
-    if (key===page) link.setAttribute('aria-current','page');
-    const glyph=icons[icon].cloneNode(true);
-    glyph.setAttribute('aria-hidden','true');
-    link.append(glyph);
-    const tooltip=node('span',caption);
-    tooltip.className='side-tooltip';
-    tooltip.setAttribute('aria-hidden','true');
-    item.append(link,tooltip);
-    navigation.append(item);
-  }
-  document.querySelector('#quick-report').onclick=()=>{
-    if (page!=='alerts') location.hash=root+'/alerts?report=1';
-    else {
-      const trigger=view.querySelector('[data-dialog="上报异常"]');
-      if (trigger) trigger.click();
-      else report('暂无可用于提交异常的科室。');
+  const workKeys=isNurse?['overview','tasks','calendar','residents']:['overview','staff','tasks','residents','calendar'];
+  const active=page==='medication'?'tasks':page;
+  for (const [label,keys] of [['工作',workKeys],['运营',Object.keys(pages).filter(key=>!workKeys.includes(key)&&key!=='medication'&&
+    (key!=='settings'||membership.role==='hospital_admin'))]]) {
+    const group=node('div');
+    group.className='side-group';
+    group.append(node('p',label));
+    for (const key of keys) {
+      const [caption,glyph]=pages[key];
+      const link=node('a');
+      link.href=root+'/'+key;
+      link.className='side-btn'+(key===active?' active':'');
+      if(key===active) link.setAttribute('aria-current','page');
+      link.append(icon(glyph),node('span',caption));
+      link.addEventListener('click',()=>setMenu(false,sidebar.classList.contains('mobile-open')));
+      group.append(link);
     }
-  };
-  document.querySelector('#reports-link').onclick=()=>{location.hash=root+'/alerts';};
-  search.value=new URLSearchParams(location.hash.split('?')[1]).get('q')??'';
-  search.onkeydown=event=>{
-    if(event.key!=='Enter') return;
-    const url=new URLSearchParams();
-    if(search.value.trim()) url.set('q',search.value.trim());
-    const target=['staff','residents','tasks','medication','history','inventory'].includes(page)?page:'tasks';
-    location.hash=root+'/'+target+(url.size?'?'+url:'');
-  };
+    navigation.append(group);
+  }
+  refreshButton.onclick=()=>busy(refreshButton,()=>workspace(membership));
   const heading=node('div');
   heading.className='greeting-row';
   const headingText=node('div');
-  const demo=membership.hospitals.code==='MM-NURSE-DEMO'?' · 演示数据':'';
-  const sub=node('p',new Date().toLocaleDateString('zh-CN',{dateStyle:'long'})+' · '+roles[membership.role]+demo);
+  let title=pages[page][0];
+  if(page==='overview')title=isNurse?'护士工作台':'医院工作台';
+  const sub=node('p',localDate(new Date()));
   sub.className='date-sub';
-  headingText.append(sub,node('h1',pages[page][0]));
+  headingText.append(node('h1',title),sub);
   heading.append(headingText);
-  if (page==='overview') {
-    const tools=node('div');
-    tools.className='page-tools heading-tools';
-    tools.append(routeLink('查看完整日历',root+'/calendar',true),action('刷新',()=>workspace(membership),true));
-    heading.append(tools);
-  }
-  else heading.append(action('刷新',()=>workspace(membership),true));
+  if(page==='overview') heading.append(isNurse
+    ? routeLink('查看给药任务',root+'/tasks',true)
+    : membership.role==='manager' ? routeLink('分配任务',root+'/tasks?assign=1',true)
+      : routeLink('管理成员',root+'/staff',true));
+  else if(isNurse&&(page==='tasks'||page==='medication')) heading.append(routeLink('异常上报',root+'/alerts?report=1'));
+  else if(isNurse&&page==='inventory') heading.append(routeLink('上报低库存',root+'/alerts?report=1&kind=stock'));
   view.replaceChildren(heading);
 }
 
@@ -291,16 +337,19 @@ async function workspace(membership, page=activeContext?.page??'overview', detai
     if (attempt!==generation) return;
     const options=Object.fromEntries(depts.map(row=>[row.id,row.name]));
     const query=new URLSearchParams(location.hash.split('?')[1]);
+    const scope=membership.role==='nurse'?(depts.map(row=>row.name).join('、')||'暂无分配科室'):membership.hospitals.name;
+    view.querySelector('.date-sub').textContent=new Date().toLocaleDateString('zh-CN',{dateStyle:'full'})+' · '+scope;
+    document.querySelector('#sidebar-scope').textContent=roles[membership.role]+' · '+(membership.role==='nurse'?scope:'云端管理');
     if (page==='staff') await staffWorkspace(membership,attempt,options,detail,query);
     else if (page==='devices') await cabinetWorkspace(membership,attempt,options);
     else if (page==='handover') await shiftHandover(membership,attempt,options);
     else if (page==='settings') await settingsWorkspace(membership,attempt);
     else if (page==='overview') {
-      await overviewWorkspace(membership,attempt,options);
+      await overviewWorkspace(membership,attempt,options,query);
       if (attempt!==generation) return;
       const refetch=async()=>{
         if (document.hidden || !navigator.onLine || generation!==attempt || view.contains(document.activeElement)) return;
-        try { await overviewWorkspace(membership,attempt,options); }
+        try { await overviewWorkspace(membership,attempt,options,query); }
         catch { if(attempt===generation) report('暂时无法更新概览，可使用刷新重试。'); }
       };
       overviewRefresh=setInterval(()=>void refetch(),60000);
@@ -310,6 +359,14 @@ async function workspace(membership, page=activeContext?.page??'overview', detai
       if (page==='residents' && membership.role==='hospital_admin') await departmentWorkspace(membership,attempt,options);
       if (attempt!==generation) return;
       await careWorkspace(membership,attempt,options,page,detail,query);
+    }
+    if(attempt===generation&&restoreTaskFocus&&!detail){
+      const remembered=restoreTaskFocus;
+      restoreTaskFocus=undefined;
+      if(remembered.hash===location.hash){
+        document.querySelector('[data-task-link="'+remembered.taskId+'"]')?.focus({preventScroll:true});
+        scrollTo(0,remembered.scroll);
+      }
     }
   } catch(error) {
     if (attempt===generation) {
@@ -354,81 +411,305 @@ function localDate(date) {
 function dateTime(date) {
   return new Date(date).toLocaleString('zh-CN',{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'short'});
 }
-function weekCard(root,tasks) {
+const taskFields='id,order_id,version_id,scheduled_at,status,primary_user,backup_user,department_id';
+const taskFilters={pending:'待处理',recorded:'已记录',overdue:'逾期',review_required:'待复核'};
+const outcomes={administered:'已给药',refused:'拒服',missed:'漏服',held:'暂缓'};
+
+async function readRows(build) {
+  const result=[];
+  for (let offset=0;;) {
+    const response=await build().range(offset,offset+99);
+    const rows=unwrap(response);
+    result.push(...rows);
+    offset+=rows.length;
+    if (!rows.length || (response.count==null?rows.length<100:offset>=response.count)) return result;
+  }
+}
+
+function readTasks(hid,start,end) {
+  return readRows(()=>{
+    let q=client.from('care_tasks').select(taskFields,{count:'exact'}).eq('hospital_id',hid);
+    if(start) q=q.gte('scheduled_at',start).lt('scheduled_at',end);
+    return q.order('scheduled_at').order('id');
+  });
+}
+
+function careLookups(hid) {
+  return Promise.all([
+    readRows(()=>client.from('residents').select('id,display_name,room_label,department_id',{count:'exact'}).eq('hospital_id',hid).order('display_name').order('id')),
+    readRows(()=>client.from('care_orders').select('id,resident_id,department_id',{count:'exact'}).eq('hospital_id',hid).order('id')),
+    readRows(()=>client.from('care_order_versions').select('id,order_id,version,medication_label,order_text,reason',{count:'exact'}).eq('hospital_id',hid).order('version',{ascending:false}).order('id'))
+  ]);
+}
+
+function taskRecords(residents,orders,versions,departmentOptions) {
+  const residentById=new Map(residents.map(row=>[row.id,row]));
+  const orderById=new Map(orders.map(row=>[row.id,row]));
+  const versionById=new Map(versions.map(row=>[row.id,row]));
+  return task=>{
+    const order=orderById.get(task.order_id);
+    const resident=residentById.get(order?.resident_id);
+    return {resident:resident?.display_name??'住户详情不可用', room:resident?.room_label, order,
+      version:versionById.get(task.version_id), department:departmentOptions[task.department_id]};
+  };
+}
+
+function dayAt(key) { return new Date(key+'T00:00:00'); }
+function dayPlus(date,n) { const next=new Date(date); next.setDate(next.getDate()+n); return next; }
+function todayKey() { return localDate(new Date()); }
+function timeLabel(value) { return new Date(value).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}); }
+function overdue(task,now) { return task.status==='pending' && Date.parse(task.scheduled_at)<now; }
+function matchesStatus(task,status,now) {
+  if(status==='overdue') return overdue(task,now);
+  if(status==='pending') return task.status!=='recorded';
+  return !status || task.status===status;
+}
+function countsFor(tasks,now) {
+  const recorded=tasks.filter(task=>task.status==='recorded').length;
+  return {total:tasks.length,recorded,pending:tasks.length-recorded,
+    overdue:tasks.filter(task=>overdue(task,now)).length,
+    review_required:tasks.filter(task=>task.status==='review_required').length};
+}
+
+function pill(label,tone='neutral') {
+  const item=node('span',label);
+  item.className='pill pill-'+tone;
+  return item;
+}
+function taskPill(task,now=Date.now()) {
+  return pill(taskStatus(task,now),overdue(task,now)?'overdue':task.status);
+}
+function textLink(label,href) {
+  const link=node('a',label);
+  link.href=href;
+  link.className='text-link';
+  return link;
+}
+function linkedSection(title,link,...content) {
+  const panel=section(title,...content);
+  panel.querySelector('.card-head').append(link);
+  return panel;
+}
+
+function hashWith(path,params) { return path+(params.size?'?'+params:''); }
+function setQuery(path,query,key,value) {
+  const params=new URLSearchParams(query);
+  if(value) params.set(key,value); else params.delete(key);
+  if(key!=='p'&&key!=='day')params.delete('p');
+  return hashWith(path,params);
+}
+function taskLink(label,root,task,query,asText=false) {
+  const params=new URLSearchParams(query);
+  params.delete('assign');
+  const current=location.hash;
+  params.set('back',current.split('?')[0].split('/').length>4 ? returnToTaskList(root,params) : current);
+  const url=hashWith(root+'/tasks/'+task.id,params);
+  const link=(asText?textLink:routeLink)(label,url);
+  link.dataset.taskLink=task.id;
+  link.addEventListener('click',event=>{
+    if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey) return;
+    detailOrigin={hash:params.get('back'),target:url,taskId:task.id,scroll:window.scrollY};
+  });
+  return link;
+}
+function returnToTaskList(root,query) {
+  const back=query.get('back');
+  if(back?.startsWith(root+'/')&&['overview','tasks','calendar','medication','history'].includes(back.split('?')[0].slice(root.length+1))) return back;
+  const params=new URLSearchParams(query);
+  params.delete('back');
+  return hashWith(root+'/tasks',params);
+}
+
+function statCards(root,date,counts,nurses) {
+  const panel=node('div');
+  panel.className='stat-grid';
+  const taskPath=status=>hashWith(root+'/tasks',new URLSearchParams(status?{date,status}:{date}));
+  const items=[['今日任务',counts.total,taskPath(''),1,'today'],
+    ['已记录结果',counts.recorded,taskPath('recorded'),11,'recorded'],
+    ['待处理',counts.pending,taskPath('pending'),9,'pending']];
+  if(nurses===undefined)items.push(['逾期 · 含于待处理',counts.overdue,taskPath('overdue'),7,'overdue']);
+  else items.unshift(['护士成员',nurses,root+'/staff',2,'staff']);
+  for(const [name,value,href,glyph,color] of items){
+    const card=textLink('',href);
+    card.className='card stat-card stat-'+color;
+    const body=node('div');
+    const caption=node('span',name);caption.className='muted';
+    body.append(caption,node('strong',value));
+    const mark=node('span');mark.className='stat-icon';mark.append(icon(glyph));
+    card.append(body,mark);
+    panel.append(card);
+  }
+  return panel;
+}
+
+function statusTabs(path,params,choices,selected,counts) {
+  const tabs=node('nav');
+  tabs.className='seg-group';
+  tabs.setAttribute('aria-label','任务状态');
+  for(const value of choices){
+    const label=(taskFilters[value]??'全部')+(counts?' '+counts[value||'total']:'');
+    const link=textLink(label,setQuery(path,params,'status',value));
+    link.className='seg-btn'+(selected===value?' active':'');
+    if(selected===value)link.setAttribute('aria-current','page');
+    tabs.append(link);
+  }
+  return tabs;
+}
+
+function taskTable(tasks,root,query,describe,{summary=false,selected}={}) {
+  const rows=tasks.map(task=>{
+    const info=describe(task);
+    const identity=node('div');
+    identity.append(node('strong',info.resident));
+    const context=node('span',[info.room,info.department].filter(Boolean).join(' · '));
+    context.className='text-muted';if(context.textContent)identity.append(context);
+    const time=summary?timeLabel(task.scheduled_at):dateTime(task.scheduled_at);
+    return [time,identity,info.version?.medication_label??'药品详情不可用',
+      info.version?.order_text??'医嘱详情不可用',taskPill(task),
+      taskLink(summary?'查看':'查看详情',root,task,query)];
+  });
+  const table=dataTable(['计划时间','住户 / 科室','药品','医嘱内容','状态','操作'],rows);
+  table.classList.add('task-table');
+  if(summary) table.classList.add('summary-table');
+  table.querySelectorAll('tbody tr').forEach((row,index)=>{
+    const link=rows[index].at(-1);
+    row.dataset.task=tasks[index].id;
+    if(tasks[index].id===selected)row.dataset.selected='';
+    row.onclick=event=>{if(!event.target.closest('a,button')) link.click();};
+  });
+  return table;
+}
+
+function weekDays(date) {
+  const day=dayAt(date);
+  const first=dayPlus(day,-(day.getDay()+6)%7);
+  return Array.from({length:7},(_,index)=>dayPlus(first,index));
+}
+function weekLinks(days,selected,href) {
   const grid=node('div');
   grid.className='week-grid';
-  const monday=new Date();
-  monday.setDate(monday.getDate()-(monday.getDay()+6)%7);
-  for(let offset=0;offset<7;offset++){
-    const date=new Date(monday);
-    date.setDate(date.getDate()+offset);
-    const key=localDate(date);
-    const count=tasks.filter(task=>localDate(new Date(task.scheduled_at))===key).length;
-    const link=node('a');
-    link.href=root+'/calendar?date='+key;
-    link.append(node('strong',date.toLocaleDateString('zh-CN',{weekday:'short',day:'numeric'})),node('span',count+' 项'));
+  for (const day of days) {
+    const key=localDate(day);
+    const link=textLink('',href(key));
+    link.setAttribute('aria-label',key);
+    if(key===selected)link.setAttribute('aria-current','date');
+    link.append(node('span',day.toLocaleDateString('zh-CN',{weekday:'short'})),node('strong',day.getDate()));
     grid.append(link);
   }
-  return section('本周日历',grid);
+  return grid;
 }
-async function overviewWorkspace(membership,attempt,options) {
+function weekCard(root,selected,query) {
+  const date=/^\d{4}-\d\d-\d\d$/.test(selected??'')&&!Number.isNaN(+dayAt(selected))?selected:todayKey();
+  return section('本周日历',weekLinks(weekDays(date),date,key=>setQuery(root+'/calendar',query,'date',key)));
+}
+function summaryLine(label,link) {
+  const row=node('div');
+  row.className='summary-line';
+  row.append(node('span',label));
+  if(link)row.append(link);
+  return row;
+}
+
+async function overviewWorkspace(membership,attempt,options,query) {
   const hid=membership.hospital_id;
   const root=roleRoot(membership);
-  const results=await Promise.all([
-    client.from('care_tasks').select('id,scheduled_at,status,department_id').eq('hospital_id',hid).order('scheduled_at'),
-    client.from('operational_alerts').select('description,status,severity',{count:'exact'}).eq('hospital_id',hid).neq('status','resolved').order('created_at',{ascending:false}).limit(8),
-    client.from('shift_handovers').select('note').eq('hospital_id',hid).order('created_at',{ascending:false}).limit(1)
+  const date=todayKey();
+  const days=weekDays(date);
+  const nurse=membership.role==='nurse';
+  const range=nurse?[days[0],dayPlus(days[6],1)]:[dayAt(date),dayPlus(dayAt(date),1)];
+  const [tasks,[residents,orders,versions],alerts,handover,people,assignments,devices]=await Promise.all([
+    readTasks(hid,...range.map(day=>day.toISOString())),
+    careLookups(hid),
+    client.from('operational_alerts').select('description,status,severity',{count:'exact'}).eq('hospital_id',hid).neq('status','resolved').order('created_at',{ascending:false}).limit(2),
+    client.from('shift_handovers').select('note,department_id,created_at').eq('hospital_id',hid).order('created_at',{ascending:false}).limit(1),
+    nurse?[]:membership.role==='manager'?client.rpc('list_demo_care_staff',{hid}):
+      readRows(()=>client.from('memberships').select('user_id',{count:'exact'}).eq('hospital_id',hid).eq('role','nurse').eq('active',true).order('user_id')),
+    membership.role==='hospital_admin'?readRows(()=>client.from('department_assignments').select('department_id,user_id',{count:'exact'}).eq('hospital_id',hid).order('user_id').order('department_id')):[],
+    nurse?[]:readRows(()=>client.from('cabinet_devices').select('mode',{count:'exact'}).eq('hospital_id',hid).eq('active',true).order('id'))
   ]);
-  const [tasks,alerts,handover]=results.map(unwrap);
   if(attempt!==generation)return;
-  const today=tasks.filter(t=>localDate(new Date(t.scheduled_at))===localDate(new Date()));
-  const recorded=today.filter(t=>t.status==='recorded').length;
-  const stats=node('div');
-  stats.className='quick-grid';
-  const attention=results[1].count??alerts.length;
-  const counts=[['今日任务',today.length,'/calendar?date='+localDate(new Date())],
-    ['已完成',recorded,'/tasks?status=recorded&date='+localDate(new Date())],
-    ['待处理',today.length-recorded,'/tasks?status=pending&date='+localDate(new Date())],
-    ['需要关注',attention,'/alerts']];
-  const nurseActions=[['待发药清单',today.length-recorded,'/tasks?status=pending',1,'q-blue'],
-    ['医嘱变更报核',today.filter(task=>task.status==='review_required').length,'/tasks?status=review_required',4,'q-amber'],
-    ['药品低库存上报',null,'/alerts?report=1&kind=stock',3,'q-teal'],
-    ['住户拒服登记',null,'/medication',4,'q-red']];
-  const icons=document.querySelector('#rail-icons').content.querySelectorAll('svg');
-  for(const [caption,value,path,icon,color] of membership.role==='nurse'?nurseActions:counts){
-    const a=node('a');
-    a.href=root+path;
-    a.className='quick-card route-link';
-    const number=node('strong',value);
-    number.className='stat-value';
-    if (icon!==undefined) {
-      const mark=node('span');
-      mark.className='q-icon '+color;
-      mark.setAttribute('aria-hidden','true');
-      mark.append(icons[icon].cloneNode(true));
-      a.append(mark);
-    }
-    a.append(node('span',caption));
-    if(value!==null) a.append(number);
-    stats.append(a);
-  }
-  const middle=node('div');
-  middle.className='mid-grid';
-  const next=tasks.filter(t=>t.status!=='recorded').slice(0,3);
-  const queue=section('下一批任务',...(next.length?next.map(t=>routeLink(dateTime(t.scheduled_at)+' · '+(options[t.department_id]??'任务'),root+'/tasks/'+t.id)):[node('p','暂无待处理任务。')]));
-  if(membership.role==='nurse'){
-    queue.prepend(node('p','今日 '+today.length+' 项 · 已记录 '+recorded+' 项'));
-    queue.append(routeLink('查看发药记录',root+'/history'));
-  }
-  const warnings=section('提醒与设备异常',...(alerts.length?alerts.slice(0,3).map(a=>node('p',a.description)):[node('p','暂无需要关注的异常。')]),routeLink('查看异常',root+'/alerts'));
-  const change=section('班次交接',node('p',handover[0]?.note??'暂无交接备注。'),routeLink('查看交接',root+'/handover'));
-  middle.append(queue,warnings,change);
+  const today=tasks.filter(task=>localDate(new Date(task.scheduled_at))===date);
+  const now=Date.now();
+  const counts=countsFor(today,now);
+  const describe=taskRecords(residents,orders,versions,options);
+  const reporting=unwrap(alerts);
+  const note=unwrap(handover)[0];
   const content=node('div');
   content.className='workspace-panel';
   content.dataset.overview='';
-  content.append(stats,middle,weekCard(root,tasks));
+  const grid=node('div');
+  grid.className='dashboard-grid';
+  const dayParams=new URLSearchParams({date});
+  const allToday=hashWith(root+'/tasks',dayParams);
+  const checkLink=textLink('查看',setQuery(root+'/tasks',dayParams,'status','review_required'));
+  if(nurse){
+    content.append(statCards(root,date,counts));
+    const selected=['pending','recorded','overdue'].includes(query.get('status'))?query.get('status'):'pending';
+    const matching=today.filter(task=>matchesStatus(task,selected,now));
+    const filteredList=setQuery(root+'/tasks',dayParams,'status',selected);
+    const queue=linkedSection('今日给药任务',textLink('全部任务 →',allToday),
+      statusTabs(root+'/overview',query,['pending','recorded','overdue'],selected,counts),
+      matching.length?taskTable(matching.slice(0,4),root,new URLSearchParams({date,status:selected}),describe,{summary:true})
+        :node('p','今天没有符合此状态的任务。'));
+    if(matching.length>4)queue.append(textLink('查看其余 '+(matching.length-4)+' 项',filteredList));
+    const keys=days.map(localDate);
+    const picked=keys.includes(query.get('day'))?query.get('day'):date;
+    const scheduled=tasks.filter(task=>localDate(new Date(task.scheduled_at))===picked);
+    const agenda=linkedSection(picked===date?'今日日程':'所选日日程',textLink('日历 →',root+'/calendar?date='+picked),
+      node('strong',dayAt(picked).toLocaleDateString('zh-CN',{year:'numeric',month:'long'})),
+      weekLinks(days,picked,key=>setQuery(root+'/overview',query,'day',key)));
+    for(const task of scheduled.slice(0,3)) {
+      const row=node('div');row.className='agenda-row';
+      const info=describe(task);
+      row.append(node('strong',timeLabel(task.scheduled_at)),taskLink(info.resident+' · '+(info.version?.medication_label??'给药任务'),
+        root,task,new URLSearchParams({date:picked}),true));
+      agenda.append(row);
+    }
+    if(!scheduled.length)agenda.append(node('p','所选日期暂无给药任务。'));
+    if(scheduled.length>3)agenda.append(textLink('查看当日全部 '+scheduled.length+' 项',root+'/calendar?date='+picked));
+    const warning=linkedSection('需要关注',textLink('全部异常 →',root+'/alerts'));
+    if(counts.review_required)warning.append(summaryLine(counts.review_required+' 项今日任务待复核',checkLink));
+    for(const alert of reporting.slice(0,counts.review_required?1:2))warning.append(summaryLine(alert.description,textLink('查看',root+'/alerts')));
+    if(!counts.review_required&&!reporting.length)warning.append(node('p','暂无需要关注的事项。'));
+    const hand=linkedSection('班次交接',textLink('全部交接 →',root+'/handover'));
+    if(note) {
+      const detail=node('p',note.note);detail.className='handover-summary';
+      hand.append(node('strong',(options[note.department_id]??'最近交接')+(note.created_at?' · '+timeLabel(note.created_at):'')),detail);
+    } else hand.append(node('p','暂无交接记录。'));
+    grid.append(queue,agenda,warning,hand);
+  } else {
+    const staffRows=membership.role==='manager'?unwrap(people):assignments;
+    const staffIds=[...new Set((membership.role==='manager'?staffRows:people).map(row=>row.user_id))];
+    content.append(statCards(root,date,counts,staffIds.length));
+    const roster=linkedSection('护士与任务概况',textLink('护士管理 →',root+'/staff'));
+    const rows=staffIds.slice(0,4).map(id=>{
+      const own=today.filter(task=>[task.primary_user,task.backup_user].includes(id));
+      const departments=staffRows.filter(a=>a.user_id===id).map(a=>options[a.department_id]).filter(Boolean);
+      return ['成员 '+id.slice(0,8),departments.join('、')||'未分配',own.filter(task=>task.status==='recorded').length+' / '+own.length,
+        textLink('查看',root+'/staff/'+id)];
+    });
+    roster.append(rows.length?dataTable(['护士成员','科室','已记录 / 分配','操作'],rows):node('p','暂无授权范围内的护士成员。'));
+    const review=linkedSection('待跟进事项',textLink('异常列表 →',root+'/alerts'),
+      summaryLine(counts.review_required+' 项今日医嘱待复核',checkLink),
+      summaryLine(counts.overdue+' 项今日逾期任务',textLink('查看',setQuery(root+'/tasks',dayParams,'status','overdue'))));
+    review.append(summaryLine((alerts.count??reporting.length)+' 条待跟进异常',textLink('查看',root+'/alerts')));
+    const allocation=linkedSection('今日任务分配',textLink('全部任务 →',allToday));
+    for(const task of today.slice(0,2)) {
+      const info=describe(task);
+      allocation.append(summaryLine(timeLabel(task.scheduled_at)+' · '+(info.department??'未显示科室')+' · '+info.resident,
+        taskLink('查看',root,task,dayParams,true)));
+    }
+    if(!today.length)allocation.append(node('p','今天暂无分派任务。'));
+    const virtual=devices.filter(device=>device.mode==='virtual').length;
+    const physical=devices.filter(device=>device.mode==='physical').length;
+    const cabinet=linkedSection('药柜状态',textLink('智能药柜 →',root+'/devices'),
+      node('strong',virtual+' 台虚拟药柜 · '+physical+' 台实体设备'));
+    if(virtual)cabinet.append(node('p','虚拟柜记录为模拟事件。'));
+    grid.append(roster,review,allocation,cabinet);
+  }
+  content.append(grid);
   const previous=view.querySelector('[data-overview]');
-  if (previous) previous.replaceWith(content);
+  if(previous)previous.replaceWith(content);
   else view.append(content);
 }
 
@@ -442,7 +723,7 @@ async function operations(membership, attempt, page, departmentOptions, query) {
     if(attempt!==generation)return;
     const itemOptions=Object.fromEntries(stock.map(row=>[row.id,row.code+' · '+row.name+' · '+departmentOptions[row.department_id]]));
   const filteredStock=stock.filter(row=>queryMatches(query.get('q'),row.code,row.name,departmentOptions[row.department_id]));
-  const stockPanel=section('药品库存');
+  const stockPanel=section('药品库存',searchField(roleRoot(membership)+'/inventory',query,'搜索药品'));
   if (!filteredStock.length) stockPanel.append(node('p','暂无符合条件的库存记录。'));
   else stockPanel.append(paginate(['药品','科室','可用量','低库存阈值','状态'],filteredStock.map(row=>[
     row.code+' · '+row.name, departmentOptions[row.department_id],row.quantity+' '+row.unit,
@@ -483,14 +764,23 @@ async function operations(membership, attempt, page, departmentOptions, query) {
   const alerts=unwrap(await client.from('operational_alerts').select('id,department_id,description,severity,status')
     .eq('hospital_id',hid).order('created_at',{ascending:false}).limit(50));
   if(attempt!==generation)return;
-  if (Object.keys(departmentOptions).length) {
+  const requestedTask=query.get('task');
+  const candidateTask=query.has('report')&&uidPattern.test(requestedTask??'')
+    ?unwrap(await client.from('care_tasks').select('id,department_id').eq('hospital_id',hid).eq('id',requestedTask).maybeSingle())
+    :null;
+  if(attempt!==generation)return;
+  const reportTask=candidateTask&&Object.hasOwn(departmentOptions,candidateTask.department_id)?candidateTask:null;
+  const reportDepartments=reportTask
+    ?{[reportTask.department_id]:departmentOptions[reportTask.department_id]}:departmentOptions;
+  if (Object.keys(reportDepartments).length) {
     view.append(form('上报异常',[
-      ['did','科室','',departmentOptions],['kind','类型','',{equipment:'设备异常',stock:'库存异常',care:'护理流程异常',other:'其他'}],
+      ['did','科室','',reportDepartments],['kind','类型','',{equipment:'设备异常',stock:'库存异常',care:'护理流程异常',other:'其他'}],
       ['details','描述（使用虚拟数据）','text'],
       ['priority','严重程度','',{normal:'普通',high:'紧急'}]
     ],'提交异常',async ({did,kind,details,priority})=>{
       const labels={equipment:'设备异常',stock:'库存异常',care:'护理流程异常',other:'其他'};
-      unwrap(await client.rpc('report_issue',{hid,did,details:labels[kind]+' · '+details,priority}));
+      const linked=reportTask?'任务 '+reportTask.id+' · ':'';
+      unwrap(await client.rpc('report_issue',{hid,did,details:labels[kind]+' · '+linked+details,priority}));
       if (query.has('report')) history.replaceState(null,'',roleRoot(membership)+'/alerts');
       await workspace(membership);
       report('异常已提交。');
@@ -514,13 +804,16 @@ async function operations(membership, attempt, page, departmentOptions, query) {
   view.append(queue);
   if (query.has('report')) {
     const trigger=view.querySelector('[data-dialog="上报异常"]');
+    if (requestedTask&&!reportTask){report('该任务不存在或无权访问，可从异常列表提交一般报告。');return;}
     if (trigger) {
       trigger.click();
       const kind=formContent.querySelector('[name="kind"]');
-      const details=formContent.querySelector('[name="details"]');
       if (kind && ['equipment','stock','care','other'].includes(query.get('kind'))) kind.value=query.get('kind');
-      const taskId=query.get('task');
-      if (details && uidPattern.test(taskId??'')) details.value='任务 '+taskId+' · ';
+      if (reportTask) {
+        const context=node('p','关联任务 '+reportTask.id);
+        context.className='muted';
+        formContent.prepend(context);
+      }
     } else report('暂无可用于提交异常的科室。');
   }
 }
@@ -732,7 +1025,7 @@ async function staffWorkspace(membership,attempt,departments,detail,query) {
   const rows=members.filter(m=>(!selected||m.active===(selected==='active'))&&queryMatches(query.get('q'),label(m.user_id),m.user_id,roles[m.role],departmentNames(m.user_id))).map(m=>[
     routeLink(label(m.user_id),root+'/staff/'+m.user_id),departmentNames(m.user_id),roles[m.role],m.active?'已启用':'已停用'
   ]);
-  const roster=section(admin?'医院成员':'已分配科室的护士',filters,rows.length?paginate(['成员','科室','角色','状态'],rows):node('p','没有符合条件的成员。'));
+  const roster=section(admin?'医院成员':'已分配科室的护士',searchField(root+'/staff',query,'搜索成员或科室'),filters,rows.length?paginate(['成员','科室','角色','状态'],rows):node('p','没有符合条件的成员。'));
   if(admin){
     const tools=node('div');
     tools.className='page-tools';
@@ -783,8 +1076,8 @@ async function settingsWorkspace(membership,attempt) {
 function alertStatus(status) {
   return {open:'待处理',acknowledged:'已确认',resolved:'已解决'}[status]??status;
 }
-function taskStatus(task) {
-  return {pending:Date.parse(task.scheduled_at)<Date.now()?'待处理 · 已到期':'待处理',review_required:'待复核',recorded:'已记录'}[task.status]??task.status;
+function taskStatus(task,now=Date.now()) {
+  return {pending:overdue(task,now)?'逾期待处理':'待处理',review_required:'待复核',recorded:'已记录'}[task.status]??task.status;
 }
 async function attachPhysicalBench(panel, task, attempt) {
   const args={tid:task.id};
@@ -843,32 +1136,75 @@ async function attachPhysicalBench(panel, task, attempt) {
   render();
 }
 
-function showTaskDetail(membership,attempt,task,context) {
-  const {version,resident,outcome}=context;
+function showTaskDetail(membership,attempt,task,context,query) {
+  const {version,resident,room,department,outcome,latest}=context;
   const root=roleRoot(membership);
-  const headline=resident+' · '+(version?.medication_label??'用药任务');
-  const panel=section(headline,node('p',dateTime(task.scheduled_at)+' · '+taskStatus(task)),
-    node('p',version?'医嘱 v'+version.version+' · '+version.order_text:'医嘱详情不可用'),
-    routeLink('返回任务清单',root+'/tasks'));
-  const outcomes={administered:'已给药',refused:'拒服',missed:'漏服',held:'暂缓'};
-  if(outcome) panel.append(node('p',outcomes[outcome.outcome]+' · '+outcome.notes));
-  if(membership.role==='manager' && task.status==='review_required' && task.primary_user) {
-    const latest=context.latest;
-    panel.append(node('p',latest?'待复核医嘱 v'+latest.version+' · '+latest.order_text:'无法读取最新医嘱。'));
-    if(latest) panel.append(action('确认更新为最新医嘱',async()=>{
-      if(!window.confirm('将原定时间和护士分配重新绑定到最新医嘱？'))return;
-      unwrap(await client.rpc('schedule_demo_care_task',{
-        hid:membership.hospital_id,oid:task.order_id,when_at:task.scheduled_at,
-        primary_staff:task.primary_user,backup_staff:task.backup_user
-      }));
-      await workspace(membership);
-    }));
+  const title=node('h2',resident);
+  title.id='task-drawer-title';
+  const heading=node('div');
+  const crumb=node('p','给药任务 / 详情');
+  crumb.className='muted';
+  heading.append(crumb,title,taskPill(task));
+
+  drawerReturn=routeLink('关闭详情',returnToTaskList(root,query));
+  drawerReturn.addEventListener('click',event=>{
+    if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    if(detailOrigin?.target===location.hash&&detailOrigin.hash===drawerReturn.hash){
+      event.preventDefault();
+      history.back();
+    }
+  });
+  const header=node('header');
+  header.className='drawer-head';
+  header.append(heading,drawerReturn);
+  const body=node('div');
+  body.className='drawer-body';
+  const feedback=node('p');
+  feedback.id='drawer-status';feedback.className='dialog-status';feedback.setAttribute('role','status');
+  const fields=node('dl');
+  fields.className='detail-grid';
+  for (const [label,value,full] of [
+    ['住户 / 床位',[resident,room,department].filter(Boolean).join(' · ')],
+    ['计划时间',dateTime(task.scheduled_at)],['药品',version?.medication_label??'详情不可用'],
+    ['医嘱版本',version?'v'+version.version:'详情不可用'],['医嘱原文',version?.order_text??'详情不可用',true]
+  ]){
+    const pair=node('div');
+    if(full) pair.className='full';
+    pair.append(node('dt',label),node('dd',value));
+    fields.append(pair);
   }
-  if(membership.role==='nurse' && task.status!=='recorded'){
-    panel.append(routeLink('标记任务异常',root+'/alerts?report=1&kind=care&task='+task.id));
+  body.append(fields,feedback);
+
+  if(task.status==='recorded'){
+    const result=node('section');
+    result.className='detail-block';
+    result.append(node('h3','已登记结果'),node('p',outcome?(outcomes[outcome.outcome]??outcome.outcome)+' · '+dateTime(outcome.recorded_at):'结果详情不可用。'));
+    if(outcome)result.append(node('p',outcome.notes));
+    body.append(result);
+  }
+  if(task.status==='review_required'){
+    const block=node('section');
+    block.className='detail-block';
+    block.append(node('h3','待复核'),node('p','医嘱已更新。经理复核前，这条任务无法登记。'));
+    if(membership.role==='manager'&&task.primary_user&&latest?.id&&latest.id!==version?.id){
+      block.append(node('p','最新医嘱 v'+latest.version+' · '+latest.order_text),action('确认更新为最新医嘱',async()=>{
+        if(!window.confirm('将原定时间和护士分配重新绑定到最新医嘱？'))return;
+        unwrap(await client.rpc('schedule_demo_care_task',{
+          hid:membership.hospital_id,oid:task.order_id,when_at:task.scheduled_at,
+          primary_staff:task.primary_user,backup_staff:task.backup_user
+        }));
+        await workspace(membership);
+      }));
+    }
+    body.append(block);
+  }
+
+  if(membership.role==='nurse'&&task.status!=='recorded'){
+    const cameraSection=node('section');
+    cameraSection.className='detail-block';
     const shot=node('div');
     shot.className='modal-actions';
-    const capture=action('拍摄核验',()=>camera.open(headline,blob=>{
+    const open=action('打开摄像头',()=>camera.open(resident+' · '+timeLabel(task.scheduled_at)+' 给药任务',blob=>{
       if(attempt!==generation)return;
       if(previewUrl)URL.revokeObjectURL(previewUrl);
       previewUrl=URL.createObjectURL(blob);
@@ -876,61 +1212,113 @@ function showTaskDetail(membership,attempt,task,context) {
       image.className='accepted-photo';
       image.alt='已确认的临时照片预览';
       image.src=previewUrl;
-      shot.replaceChildren(image,node('p','照片仅供预览，不保存到云端。'),action('丢弃照片',()=>{
-        URL.revokeObjectURL(previewUrl);previewUrl=undefined;shot.replaceChildren();
+      shot.replaceChildren(image,action('丢弃照片',()=>{
+        URL.revokeObjectURL(previewUrl);previewUrl=undefined;
+        shot.replaceChildren(node('span','暂无临时照片。'));
+        open.focus();
       },true));
     }));
-    panel.append(capture,shot);
-    if(task.status==='pending'&&Date.parse(task.scheduled_at)<=Date.now()){
+    shot.append(node('span','暂无临时照片。'));
+    cameraSection.append(node('h3','拍摄核验'),node('p','拍摄供人工查看，照片仅在当前任务临时预览。'),open,shot);
+    body.append(cameraSection);
+
+    const recording=node('section');
+    recording.className='detail-block';
+    recording.append(node('h3','登记给药结果'));
+    if(task.status==='pending'&&Date.parse(task.scheduled_at)<=Date.now()&&version&&version.id===latest?.id){
       let operation;
-      panel.append(form('登记给药结果',[
-        ['result','观察结果','',outcomes],['details','核对说明或原因','text']
-      ],'确认登记',async fields=>{
+      recording.append(node('p','按实际观察登记结果。'),form('登记给药结果',[
+        ['result','观察结果','',outcomes],['details','核对说明或原因','textarea']
+      ],'确认登记',async values=>{
         if(!window.confirm('确认记录这项演示任务的结果？'))return;
-        const signature=JSON.stringify(fields);
+        const signature=JSON.stringify(values);
         if(operation?.signature!==signature)operation={signature,id:crypto.randomUUID()};
-        unwrap(await client.rpc('record_demo_care_outcome',{hid:membership.hospital_id,tid:task.id,op:operation.id,...fields}));
+        unwrap(await client.rpc('record_demo_care_outcome',{hid:membership.hospital_id,tid:task.id,op:operation.id,...values}));
         await workspace(membership);
-      }));
+      },{inline:true}));
+    } else {
+      recording.append(node('p',task.status==='review_required'?'复核后可登记。':
+        Date.parse(task.scheduled_at)>Date.now()?'任务尚未到计划时间。':'当前医嘱版本暂不可登记，请刷新并核对。'));
     }
+    recording.append(routeLink('标记任务异常',root+'/alerts?report=1&kind=care&task='+task.id+'&department='+task.department_id));
+    body.append(recording);
   }
-  view.append(panel);
-  if(membership.role==='nurse' && membership.hospitals.code.startsWith('MM-BENCH-')) {
-    void attachPhysicalBench(panel,task,attempt);
+  taskDrawer=node('aside');
+  taskDrawer.className='task-drawer';
+  taskDrawer.setAttribute('aria-labelledby','task-drawer-title');
+  taskDrawer.append(header,body);
+  view.append(taskDrawer);
+  document.body.classList.add('detail-open');
+  drawerReturn.focus({preventScroll:true});
+  if(membership.role==='nurse'&&membership.hospitals.code.startsWith('MM-BENCH-')) void attachPhysicalBench(body,task,attempt);
+}
+
+function searchField(path,params,prompt) {
+  const form=node('form');
+  form.className='list-fields';
+  form.setAttribute('role','search');
+  const label=node('label',prompt);
+  const input=node('input');input.type='search';input.value=params.get('q')??'';
+  label.append(input);
+  const submit=node('button','搜索');submit.className='btn-outline';
+  form.append(label,submit);
+  form.onsubmit=event=>{
+    event.preventDefault();
+    location.hash=setQuery(path,params,'q',input.value.trim());
+  };
+  return form;
+}
+
+function taskFilterBar(path,params,options,staff) {
+  const filterBar=searchField(path,params,'搜索住户或任务');
+  for (const [name,label,choices] of [
+    ['date','日期',null],['department','科室',options],
+    ...(staff.length?[['nurse','护士',Object.fromEntries(staff.map(a=>[a.user_id,'成员 '+a.user_id.slice(0,8)]))]]:[])
+  ]) {
+    const field=node('label',label);
+    const input=node(choices?'select':'input');
+    if(choices){
+      for(const [key,caption] of Object.entries({'':'全部',...choices})){
+        const option=node('option',caption);option.value=key;input.append(option);
+      }
+    } else input.type='date';
+    input.value=params.get(name)??'';
+    input.onchange=()=>{location.hash=setQuery(path,params,name,input.value);};
+    field.append(input);filterBar.append(field);
   }
+  return filterBar;
+}
+
+function dateScope(key) {
+  if(!/^\d{4}-\d\d-\d\d$/.test(key??''))return [];
+  const date=dayAt(key);
+  if(Number.isNaN(+date)||localDate(date)!==key)return [];
+  return [date.toISOString(),dayPlus(date,1).toISOString()];
 }
 
 async function careWorkspace(membership, attempt, departmentOptions,page,detail,query) {
   const {hospital_id:hid,role}=membership;
-  const [residents, orders, versions, tasks, outcomes, staff]=(await Promise.all([
-    client.from('residents').select('id,display_name,room_label,department_id').eq('hospital_id',hid).order('display_name'),
-    client.from('care_orders').select('id,resident_id,department_id').eq('hospital_id',hid),
-    client.from('care_order_versions').select('id,order_id,version,medication_label,order_text,reason').eq('hospital_id',hid).order('version',{ascending:false}),
-    client.from('care_tasks').select('id,order_id,version_id,scheduled_at,status,primary_user,backup_user,department_id').eq('hospital_id',hid).order('scheduled_at',{ascending:false}).limit(200),
-    client.from('care_outcomes').select('task_id,outcome,notes,recorded_at').eq('hospital_id',hid).order('recorded_at',{ascending:false}).limit(200),
-    role==='manager'?client.rpc('list_demo_care_staff',{hid}):Promise.resolve({data:[],error:null})
-  ])).map(unwrap);
-  if (attempt!==generation) return;
-
+  const params=new URLSearchParams(query);
+  params.delete('back');
+  if(page==='calendar'&&!dateScope(params.get('date')).length)params.set('date',todayKey());
+  const [[residents,orders,versions], tasks, staff]=await Promise.all([
+    careLookups(hid),
+    page==='residents'?[]:readTasks(hid,...dateScope(params.get('date'))),
+    role==='manager'?client.rpc('list_demo_care_staff',{hid}).then(unwrap):[]
+  ]);
+  if(attempt!==generation)return;
+  const describe=taskRecords(residents,orders,versions,departmentOptions);
   const residentById=new Map(residents.map(row=>[row.id,row]));
   const orderById=new Map(orders.map(row=>[row.id,row]));
-  const versionById=new Map(versions.map(row=>[row.id,row]));
-  const outcomeByTask=new Map(outcomes.map(row=>[row.task_id,row]));
   const residentLabel=id=>{
     const row=residentById.get(id);
-    return row ? row.display_name+' · '+row.room_label : '住户';
+    return row?[row.display_name,row.room_label].filter(Boolean).join(' · '):'住户';
   };
-  const taskLabel=task=>{
-    const order=orderById.get(task.order_id);
-    const version=versionById.get(task.version_id);
-    return residentLabel(order?.resident_id)+' · '+(version?.medication_label??'药品')+' · '+new Date(task.scheduled_at).toLocaleString();
-  };
-
   const root=roleRoot(membership);
   const refresh=()=>workspace(membership);
   if(page==='residents') {
     const visible=residents.filter(r=>queryMatches(query.get('q'),r.display_name,r.room_label,departmentOptions[r.department_id]));
-    const care=section('住户档案',visible.length?paginate(['住户','房间','科室'],visible.map(r=>[
+    const care=section('住户档案',searchField(root+'/residents',params,'搜索住户'),visible.length?paginate(['住户','房间','科室'],visible.map(r=>[
       r.display_name,r.room_label,departmentOptions[r.department_id]??'科室'
     ])):node('p','暂无住户。'));
     if(role==='manager' && Object.keys(departmentOptions).length) {
@@ -945,95 +1333,79 @@ async function careWorkspace(membership, attempt, departmentOptions,page,detail,
     view.append(care);
     return;
   }
-  if(detail) {
-    const task=tasks.find(t=>t.id===detail)??unwrap(await client.from('care_tasks')
-      .select('id,order_id,version_id,scheduled_at,status,primary_user,backup_user,department_id').eq('hospital_id',hid).eq('id',detail).maybeSingle());
+  const selected=page==='history'?'recorded':page==='medication'?'pending':
+    Object.hasOwn(taskFilters,params.get('status'))?params.get('status'):'';
+  const path=root+'/'+(page==='medication'?'tasks':page);
+  if(page==='calendar')view.append(weekCard(root,params.get('date'),params));
+  const now=Date.now();
+  const scoped=tasks.filter(task=>{
+    const info=describe(task);
+    return (!params.get('department')||task.department_id===params.get('department'))
+      &&(!params.get('nurse')||[task.primary_user,task.backup_user].includes(params.get('nurse')))
+      &&queryMatches(params.get('q'),info.resident,info.room,info.department,info.version?.medication_label,info.version?.order_text);
+  });
+  const listed=scoped.filter(task=>matchesStatus(task,selected,now));
+  if(page==='history'&&!dateScope(params.get('date')).length)listed.reverse();
+
+  if(role==='nurse'&&(page==='tasks'||page==='medication')) {
+    const key=todayKey();
+    const today=!dateScope(params.get('date')).length||params.get('date')===key?
+      tasks.filter(task=>localDate(new Date(task.scheduled_at))===key):await readTasks(hid,...dateScope(key));
     if(attempt!==generation)return;
-    if(!task) {view.append(section('任务不存在或无权访问',routeLink('返回任务清单',root+'/tasks')));return;}
-    showTaskDetail(membership,attempt,task,{version:versionById.get(task.version_id),
-      resident:residentLabel(orderById.get(task.order_id)?.resident_id),outcome:outcomeByTask.get(task.id),
-      latest:versions.find(version=>version.order_id===task.order_id)});
+    view.append(statCards(root,key,countsFor(today,now)));
+  }
+  const care=section(page==='history'?'已记录任务':page==='calendar'?'所选日任务':'任务清单');
+  if(page!=='history')care.append(statusTabs(path,params,['','pending','recorded','overdue','review_required'],selected,countsFor(scoped,now)));
+  care.append(taskFilterBar(path,params,departmentOptions,staff));
+  const perPage=8;
+  const pages=Math.max(1,Math.ceil(listed.length/perPage));
+  let current=Math.min(pages,Math.max(1,parseInt(params.get('p'),10)||1));
+  const results=node('div');
+  const renderResults=()=>{
+    const links=node('div');
+    links.className='page-tools';
+    const summary=node('span',listed.length+' 项 · '+(page==='history'&&!dateScope(params.get('date')).length?'按计划时间倒序':'按计划时间排序'));
+    summary.className='muted';
+    links.append(summary);
+    if(pages>1) {
+      for(const [offset,label] of [[-1,'上一页'],[1,'下一页']]){
+        const next=current+offset;
+        const button=action(label,()=>{location.hash=setQuery(path,params,'p',next===1?'':String(next));},true);
+        button.disabled=next<1||next>pages;
+        links.append(button);
+      }
+      links.append(node('span',current+' / '+pages));
+    }
+    const pageParams=new URLSearchParams(params);
+    if(current>1)pageParams.set('p',String(current));else pageParams.delete('p');
+    results.replaceChildren(listed.length?taskTable(listed.slice((current-1)*perPage,current*perPage),root,pageParams,describe,{selected:detail})
+      :node('p','暂无符合条件的任务。'),links);
+  };
+  renderResults();
+  view.append(care);
+  care.append(results);
+
+  if(detail) {
+    const task=tasks.find(row=>row.id===detail)??unwrap(await client.from('care_tasks').select(taskFields)
+      .eq('hospital_id',hid).eq('id',detail).maybeSingle());
+    if(attempt!==generation)return;
+    if(!task){view.append(section('任务不存在或无权访问',routeLink('返回任务清单',returnToTaskList(root,query))));return;}
+    const outcome=task.status==='recorded'?unwrap(await client.from('care_outcomes').select('task_id,outcome,notes,recorded_at')
+      .eq('hospital_id',hid).eq('task_id',detail).maybeSingle()):undefined;
+    if(attempt!==generation)return;
+    const info=describe(task);
+    showTaskDetail(membership,attempt,task,{...info,outcome,latest:versions.find(v=>v.order_id===task.order_id)},query);
     return;
   }
-  const allowedStatus={pending:'待处理',recorded:'已记录',review_required:'待复核',overdue:'已到期'};
-  const params=new URLSearchParams(query);
-  const selected=page==='history'?'recorded':page==='medication'?'pending':query.get('status')??'';
-  const tabs=node('div');
-  tabs.className='seg-group';
-  for(const [value,label] of Object.entries({'':'全部',...allowedStatus})){
-    if(page==='medication'||page==='history')break;
-    const tabParams=new URLSearchParams(params);
-    if(value)tabParams.set('status',value);else tabParams.delete('status');
-    const a=routeLink(label,root+'/'+page+(tabParams.size?'?'+tabParams:''));
-    a.className='seg-btn route-link'+(value===selected?' active':'');
-    if (value===selected) a.setAttribute('aria-current','page');
-    tabs.append(a);
-  }
-  const filterBar=node('div');
-  filterBar.className='page-tools';
-  for (const [name,label,choices] of [
-    ['date','日期',null],['department','科室',departmentOptions],
-    ...(role==='manager'&&staff.length?[['nurse','护士',Object.fromEntries(staff.map(a=>[a.user_id,'成员 '+a.user_id.slice(0,8)]))]]:[])
-  ]) {
-    const field=node('label',label+' ');
-    const input=node(choices?'select':'input');
-    if(choices){
-      for(const [key,caption] of Object.entries({'':'全部',...choices})){
-        const option=node('option',caption);option.value=key;input.append(option);
-      }
-    }else input.type='date';
-    input.value=params.get(name)??'';
-    input.onchange=()=>{
-      if(input.value)params.set(name,input.value);else params.delete(name);
-      location.hash=root+'/'+page+(params.size?'?'+params:'');
-    };
-    field.append(input);filterBar.append(field);
-  }
-  if(page==='calendar')view.append(weekCard(root,tasks));
-  const listed=tasks.filter(t=>{
-    const matchStatus=selected==='overdue'?t.status==='pending' && Date.parse(t.scheduled_at)<Date.now():
-      !selected || (selected==='pending'?t.status!=='recorded':t.status===selected);
-    return matchStatus&&(!params.get('date')||localDate(new Date(t.scheduled_at))===params.get('date'))
-      &&(!params.get('department')||t.department_id===params.get('department'))
-      &&(!params.get('nurse')||[t.primary_user,t.backup_user].includes(params.get('nurse')))
-      &&queryMatches(params.get('q'),taskLabel(t),departmentOptions[t.department_id]);
-  });
-  const care=section(page==='history'?'已记录任务':'用药任务',filterBar);
-  if(tabs.childElementCount)care.append(tabs);
-  if(!listed.length) care.append(node('p','暂无符合条件的任务。'));
-  else if(role==='nurse'){
-    const list=node('div');
-    let current=0;
-    const draw=()=>{
-      list.replaceChildren();
-      for(const t of listed.slice(current*10,current*10+10)){
-        const row=node('div');row.className='task-item';
-        const desc=node('div');desc.className='task-left';
-        const heading=node('div',taskLabel(t));heading.className='task-title';
-        const meta=node('div',taskStatus(t));meta.className='task-meta';
-        desc.append(heading,meta);
-        row.append(desc,routeLink('查看任务',root+'/tasks/'+t.id,true));
-        list.append(row);
-      }
-      if(listed.length>10){
-        const p=node('div');p.className='page-tools';
-        const previous=action('上一页',()=>{current--;draw();},true), next=action('下一页',()=>{current++;draw();},true);
-        previous.disabled=current===0;next.disabled=(current+1)*10>=listed.length;
-        p.append(previous,node('span',(current+1)+' / '+Math.ceil(listed.length/10)),next);
-        list.append(p);
-      }
-    };
-    draw();care.append(list);
-  }else care.append(paginate(['任务','医嘱','状态','详情'],listed.map(t=>[
-    taskLabel(t),versionById.get(t.version_id)?.order_text??'—',taskStatus(t),routeLink('查看任务',root+'/tasks/'+t.id)
-  ])));
-  view.append(care);
   if (role!=='manager'||page!=='tasks') return;
   if (!Object.keys(departmentOptions).length) {
     care.append(node('p','请先由医院管理员创建科室。'));
     return;
   }
-  if (!residents.length) return;
+  if (!residents.length) {
+    care.append(node('p','分配任务前，请先添加住户。'),textLink('前往科室与住户',root+'/residents'));
+    return;
+  }
   const residentsOptions=Object.fromEntries(residents.map(r=>[r.id,residentLabel(r.id)]));
   const orderOptions=Object.fromEntries(orders.map(order=>{
     const version=versions.find(v=>v.order_id===order.id);
@@ -1044,7 +1416,7 @@ async function careWorkspace(membership, attempt, departmentOptions,page,detail,
     unwrap(await client.rpc('save_demo_order_version',{hid,existing_order:null,...fields}));
     await refresh();
   }));
-  if (!orders.length) return;
+  if (!orders.length) { care.append(node('p','分配任务前，请先创建医嘱。'));return; }
   care.append(form('新增医嘱版本',[['existing_order','医嘱','',orderOptions],...orderFields],'保存版本',async fields=>{
     unwrap(await client.rpc('save_demo_order_version',{hid,rid:orderById.get(fields.existing_order).resident_id,...fields}));
     await refresh();
@@ -1057,14 +1429,19 @@ async function careWorkspace(membership, attempt, departmentOptions,page,detail,
     return;
   }
   const staffOptions=Object.fromEntries(staff.map(row=>[row.user_id,row.user_id]));
-  care.append(form('安排或复核任务',[
+  const allocate=form('安排或复核任务',[
     ['oid','医嘱','',orderOptions],['when_at','时间（浏览器时区）','datetime-local'],
     ['primary_staff','主班护士','',staffOptions],['backup_staff','备用护士','',{none:'无备用',...staffOptions}]
   ],'保存任务',async fields=>{
     unwrap(await client.rpc('schedule_demo_care_task',{hid,...fields,when_at:new Date(fields.when_at).toISOString(),
       backup_staff:fields.backup_staff==='none'?null:fields.backup_staff}));
     await refresh();
-  }));
+  });
+  care.append(allocate);
+  if(query.has('assign')){
+    history.replaceState(null,'',setQuery(root+'/tasks',query,'assign',''));
+    allocate.click();
+  }
 }
 
 function dataTable(headers, rows) {

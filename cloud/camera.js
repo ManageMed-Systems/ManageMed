@@ -2,6 +2,11 @@ export function createMedicationCamera(dialog, {mediaDevices=navigator.mediaDevi
   const video=dialog.querySelector('video');
   const image=dialog.querySelector('img');
   const status=dialog.querySelector('[role=status]');
+  const preview=status.parentElement;
+  function show(state,message) {
+    preview.dataset.state=state;
+    status.textContent=message;
+  }
   const capture=dialog.querySelector('[data-capture]');
   const retake=dialog.querySelector('[data-retake]');
   const confirm=dialog.querySelector('[data-confirm]');
@@ -25,7 +30,7 @@ export function createMedicationCamera(dialog, {mediaDevices=navigator.mediaDevi
     releaseStream();
     releaseImage();
     accept=undefined;
-    video.hidden=false;
+    video.hidden=true;
     image.hidden=true;
     capture.disabled=confirm.disabled=true;
     retake.disabled=true;
@@ -41,12 +46,12 @@ export function createMedicationCamera(dialog, {mediaDevices=navigator.mediaDevi
     releaseStream();
     releaseImage();
     image.hidden=true;
-    video.hidden=false;
+    video.hidden=true;
     capture.disabled=confirm.disabled=retake.disabled=true;
-    status.textContent='正在连接摄像头…';
+    show('waiting','等待摄像头授权…');
     try {
       if (!globalThis.isSecureContext || !mediaDevices?.getUserMedia) {
-        status.textContent='请使用 HTTPS 和支持摄像头的浏览器。';
+        show('error','摄像头不可用。请使用 HTTPS 或 localhost，并检查浏览器支持。');
         return;
       }
       const granted=await mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
@@ -56,15 +61,27 @@ export function createMedicationCamera(dialog, {mediaDevices=navigator.mediaDevi
       }
       stream=granted;
       video.srcObject=stream;
+      video.hidden=false;
       await video.play();
       if (attempt!==revision || !dialog.open) return;
-      status.textContent='实时预览';
+      show('live','实时预览');
+      for(const track of granted.getVideoTracks())track.addEventListener('ended',()=>{
+        if(attempt!==revision||stream!==granted)return;
+        releaseStream();
+        video.hidden=true;
+        capture.disabled=true;
+        retake.disabled=false;
+        show('error','摄像头连接已断开，可以重试。');
+      },{once:true});
       capture.disabled=video.videoWidth===0;
     } catch(error) {
       if (attempt!==revision || !dialog.open) return;
       releaseStream();
-      status.textContent=error.name==='NotAllowedError'?'摄像头权限被拒绝。允许权限后可重试。':
-        error.name==='NotFoundError'?'未检测到摄像头。连接摄像头后可重试。':'无法启动摄像头，请检查设备后重试。';
+      video.hidden=true;
+      const reasons={NotAllowedError:'摄像头权限被拒绝。允许权限后可重试。',
+        NotFoundError:'未检测到摄像头。连接摄像头后可重试。',
+        NotReadableError:'摄像头可能被占用。关闭其它使用摄像头的应用后重试。'};
+      show('error',reasons[error.name]??'无法启动摄像头，请检查设备后重试。');
       retake.disabled=false;
     }
   }
@@ -98,7 +115,7 @@ export function createMedicationCamera(dialog, {mediaDevices=navigator.mediaDevi
       image.hidden=false;
       video.hidden=true;
       retake.disabled=confirm.disabled=false;
-      status.textContent='照片预览';
+      show('photo','照片预览');
     },'image/jpeg',0.85);
   }
 
