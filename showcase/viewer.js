@@ -46,7 +46,7 @@ function show(renderer, quality) {
 async function start() {
   setHint('viewer.loading');
   try {
-    const { quickView } = await import('./matrix-preview.js');
+    const { quickView } = await import('./matrix-preview.js?v=range');
     preview = await quickView(canvas);
     show(preview.render, 'preview');
   } catch {

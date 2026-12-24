@@ -39,12 +39,42 @@ function shader(gl, type, source) {
   return shader;
 }
 
+async function previewData() {
+  const url = new URL('./matrix-preview.bin.gz', import.meta.url);
+  // Keep each transfer small on slow links. Fall back to a regular GET on local servers.
+  const size = 101627;
+  const chunk = Math.ceil(size / 8);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const parts = await Promise.all(Array.from({ length: 8 }, async (_, index) => {
+      const start = index * chunk;
+      const end = Math.min(start + chunk, size) - 1;
+      const response = await fetch(url, {
+        headers: { Range: `bytes=${start}-${end}` },
+        signal: controller.signal
+      });
+      if (response.status !== 206 || response.headers.get('Content-Range') !== `bytes ${start}-${end}/${size}`) {
+        throw Error('Range unsupported');
+      }
+      return response.arrayBuffer();
+    }));
+    return new Blob(parts).stream();
+  } catch {
+    controller.abort();
+    const response = await fetch(url);
+    if (!response.ok || !response.body) throw Error('Preview download failed');
+    return response.body;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function quickView(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: true });
   if (!gl || typeof DecompressionStream !== 'function') throw Error('Preview unavailable');
-  const response = await fetch(new URL('./matrix-preview.bin.gz', import.meta.url));
-  if (!response.ok || !response.body) throw Error('Preview download failed');
-  const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const stream = await previewData();
+  const data = await new Response(stream.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const program = gl.createProgram();
   for (const stage of [shader(gl, gl.VERTEX_SHADER, vertex), shader(gl, gl.FRAGMENT_SHADER, fragment)]) {
     gl.attachShader(program, stage);
