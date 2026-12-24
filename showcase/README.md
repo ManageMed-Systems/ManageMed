@@ -2,7 +2,7 @@
 
 The root page is the public showcase. `platform.html` preserves the original green landing page and links to `cloud/`.
 
-The viewer currently renders a procedural cabinet concept. To replace it, put a self-contained GLB file in this folder and set `data-model="./showcase/prototype.glb"` on `#model-viewport` in `index.html`. Export the model front facing positive Z, with Y up. Keep textures embedded. For a smaller download, optimize geometry and textures before exporting. The viewer centers and scales the file on load. It keeps the concept if the configured model fails to load, and shows `concept.webp` when WebGL is unavailable. Update that poster when the final model is ready.
+The viewer loads `cabinets-matrix-v2.glb` from the `data-model` attribute on `#model-viewport` in `index.html`. The GLB contains the 41 parts of the Cabinets Matrix v2 STEP assembly grouped by material. The viewer centers and scales the model on load. Its matching `cabinets-matrix-v2.webp` poster remains visible while loading and when WebGL or the model is unavailable. When replacing the model, update the poster and check the initial camera angle.
 
 Three.js 0.164.1 and the included addons are vendored under `vendor/`. The license is included there.
 

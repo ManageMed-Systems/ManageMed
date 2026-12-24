@@ -1,11 +1,10 @@
 import * as THREE from 'three';
-import { makeConcept } from './concept.js';
 
 const viewport = document.querySelector('#model-viewport');
 const canvas = document.querySelector('#model-canvas');
 const hint = document.querySelector('#viewer-hint');
-const initialYaw = .58;
-const initialPitch = .08;
+const initialYaw = Math.PI - .48;
+const initialPitch = .11;
 
 async function start() {
   let renderer;
@@ -16,7 +15,7 @@ async function start() {
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.22;
+  renderer.toneMappingExposure = .93;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(34, 1, .1, 35);
   scene.add(new THREE.HemisphereLight(0xf3f3ef, 0x4c4d4c, 2.4));
@@ -29,28 +28,17 @@ async function start() {
   const turntable = new THREE.Group();
   turntable.rotation.set(initialPitch, initialYaw, 0, 'YXZ');
   const configuredModel = viewport.dataset.model.trim();
-  let model;
-  if (configuredModel) {
-    try {
-      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-      model = (await new GLTFLoader().loadAsync(configuredModel)).scene;
-      const bounds = new THREE.Box3().setFromObject(model);
-      const size = bounds.getSize(new THREE.Vector3());
-      const largest = Math.max(size.x, size.y, size.z);
-      if (!Number.isFinite(largest) || largest <= 0) throw new Error('Empty model');
-      const wrapper = new THREE.Group();
-      model.position.sub(bounds.getCenter(new THREE.Vector3()));
-      wrapper.add(model);
-      wrapper.scale.setScalar(3.1 / largest);
-      model = wrapper;
-      document.querySelector('#model-label').textContent = 'Interactive prototype';
-    } catch {
-      model = makeConcept();
-    }
-  } else {
-    model = makeConcept();
-  }
-  turntable.add(model);
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const model = (await new GLTFLoader().loadAsync(configuredModel)).scene;
+  const bounds = new THREE.Box3().setFromObject(model);
+  const size = bounds.getSize(new THREE.Vector3());
+  const largest = Math.max(size.x, size.y, size.z);
+  if (!Number.isFinite(largest) || largest <= 0) throw new Error('Empty model');
+  const wrapper = new THREE.Group();
+  model.position.sub(bounds.getCenter(new THREE.Vector3()));
+  wrapper.add(model);
+  wrapper.scale.setScalar(3.1 / largest);
+  turntable.add(wrapper);
   scene.add(turntable);
 
   const shadowCanvas = document.createElement('canvas');
@@ -65,7 +53,7 @@ async function start() {
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(4.9, 3.05),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowCanvas), transparent: true, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = -1.65;
+  shadow.position.y = -1.46;
   scene.add(shadow);
 
   function render() {
@@ -75,15 +63,19 @@ async function start() {
     const { clientWidth: width, clientHeight: height } = viewport;
     if (!width || !height) return;
     camera.aspect = width / height;
-    const distance = width < 500 ? 7.65 : 6.75;
-    camera.position.set(0, 1.45, distance * Math.max(1, .92 / camera.aspect));
-    camera.lookAt(0, width < 500 ? -.18 : -.02, 0);
+    const distance = width < 500 ? 8.45 : 7.65;
+    camera.position.set(0, 1.1, distance * Math.max(1, .92 / camera.aspect));
+    camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
     render();
   }
   function rotate(dx, dy = 0) {
     turntable.rotation.y += dx;
+    const delta = turntable.rotation.y - initialYaw;
+    if (Math.abs(delta - Math.round(delta / (2 * Math.PI)) * 2 * Math.PI) < 1e-10) {
+      turntable.rotation.y = initialYaw;
+    }
     turntable.rotation.x = THREE.MathUtils.clamp(turntable.rotation.x + dy, -.52, .52);
     render();
   }
@@ -126,7 +118,7 @@ async function start() {
     canvas.hidden = true;
     delete viewport.dataset.ready;
     document.querySelector('#viewer-controls').hidden = true;
-    hint.textContent = 'Concept view';
+    hint.textContent = 'Prototype view';
   });
   canvas.addEventListener('webglcontextrestored', () => {
     canvas.hidden = false;
