@@ -6,6 +6,24 @@ const hint = document.querySelector('#viewer-hint');
 const initialYaw = Math.PI - .48;
 const initialPitch = .11;
 
+async function loadModel(url) {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const loader = new GLTFLoader();
+  if (typeof DecompressionStream === 'function') {
+    try {
+      const response = await fetch(url + '.gz');
+      if (response.ok && response.body) {
+        const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+        const buffer = await new Response(stream).arrayBuffer();
+        return (await loader.parseAsync(buffer, '')).scene;
+      }
+    } catch {
+      // Older caches may only have the original GLB.
+    }
+  }
+  return (await loader.loadAsync(url)).scene;
+}
+
 async function start() {
   let renderer;
   try {
@@ -28,8 +46,7 @@ async function start() {
   const turntable = new THREE.Group();
   turntable.rotation.set(initialPitch, initialYaw, 0, 'YXZ');
   const configuredModel = viewport.dataset.model.trim();
-  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-  const model = (await new GLTFLoader().loadAsync(configuredModel)).scene;
+  const model = await loadModel(configuredModel);
   const bounds = new THREE.Box3().setFromObject(model);
   const size = bounds.getSize(new THREE.Vector3());
   const largest = Math.max(size.x, size.y, size.z);
